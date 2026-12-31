@@ -123,8 +123,8 @@ static class Paint2
     public static Bitmap Keys(int height, bool screen, bool subs, int pressed)
     {
         float u = height / 1080f, px = 21 * u, line = 36 * u, pad = 16 * u, key = 54 * u, state = 78 * u; Color off = Color.FromArgb(150, 142, 130), lit = Color.FromArgb(150, 214, 96);
-        var rows = new[] { new[] { "F8", "다시 번역", pressed == 8 ? (screen || subs ? "실행" : "꺼져 있음") : "" }, new[] { "F9", "화면 전체 번역", screen ? "ON" : "OFF" }, new[] { "F10", "자막", subs ? "ON" : "OFF" } }; int[] id = { 8, 9, 10 };
-        float w = pad * 2 + key + 150 * u + state, h = line * rows.Length + pad; var b = new Bitmap((int)w, (int)h, PixelFormat.Format32bppPArgb);
+        var rows = new[] { new[] { "F9", "스킬 설명 볼 때", screen ? "ON" : "OFF" }, new[] { "F8", "잘 안 되면 다시 번역", pressed == 8 ? "실행" : "" }, new[] { "F10", "대사 자막", subs ? "ON" : "OFF" } }; int[] id = { 9, 8, 10 };
+        float w = pad * 2 + key + 190 * u + state, h = line * rows.Length + pad; var b = new Bitmap((int)w, (int)h, PixelFormat.Format32bppPArgb);
         using (var g = Graphics.FromImage(b))
         {
             Quality(g); Panel(g, new RectangleF(0, 0, w, h), 215, false);
@@ -219,7 +219,7 @@ class Overlay : Glass
         reader = r; title = windowTitle; scale = textScale;
         Text = "버민타이드 2 한글 덧자막";
         if (second) { var o = Screen.AllScreens.FirstOrDefault(x => !x.Primary); if (o != null) board = o.Bounds; }
-        var menu = new ContextMenuStrip(); menu.Items.Add("다시 번역 (F8)", null, (a, b) => Again()); menu.Items.Add("화면 번역 켜기/끄기 (F9)", null, (a, b) => Shot()); menu.Items.Add("자막 켜기/끄기 (F10)", null, (a, b) => Toggle()); menu.Items.Add("끝내기", null, (a, b) => Close());
+        var menu = new ContextMenuStrip(); menu.Items.Add("스킬 설명 번역 켜기/끄기 (F9)", null, (a, b) => Shot()); menu.Items.Add("다시 번역 (F8)", null, (a, b) => Again()); menu.Items.Add("자막 켜기/끄기 (F10)", null, (a, b) => Toggle()); menu.Items.Add("끝내기", null, (a, b) => Close());
         tray = new NotifyIcon { Icon = SystemIcons.Application, Text = Text, Visible = true, ContextMenuStrip = menu };
     }
     protected override void OnLoad(EventArgs e)
@@ -241,7 +241,8 @@ class Overlay : Glass
     void State(int pressed, int ms) { if (win.Width > 0) badge.Pop(board ?? win, whole || shot, on, pressed, ms); }
     void Shot() { if (whole || shot) { shot = false; whole = false; last = ""; Clear(); } else shot = true; State(9, 2500); }
     void Toggle() { on = !on; last = ""; if (!on && !whole) Clear(); State(10, 2500); }
-    void Again() { again = true; State(8, 2500); }
+    // F8 하나만 눌러도 번역된 화면이 나오게, 꺼져 있으면 화면 번역도 함께 켠다
+    void Again() { if (!whole) shot = true; again = true; State(8, 2500); }
 
     IntPtr FindGame()
     {
@@ -414,7 +415,7 @@ static class Program
                 return 0;
             }
             if (a.Length > 1 && a[0] == "--title") { AttachConsole(-1); var o = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true }; var r = new Reader(Load(dir, log)); foreach (var f in a.Skip(1)) using (var b = new Bitmap(f)) { var w = System.Diagnostics.Stopwatch.StartNew(); bool t = r.Title(b); o.WriteLine(Path.GetFileName(f) + " " + (t ? "제목 화면" : "-") + " " + w.ElapsedMilliseconds + "ms" + r.TitleText); } return 0; }
-            if (a.Length == 3 && a[0] == "--tip") { using (var src = new Bitmap(a[1])) using (var b = new Bitmap(src)) { int y = 36; foreach (int k in new[] { 0, 8, 9, 10 }) using (var c = Paint2.Keys(b.Height, k == 9, k != 10, k)) using (var g = Graphics.FromImage(b)) { g.DrawImage(c, b.Width - c.Width - 36, y, c.Width, c.Height); y += c.Height + 12; } b.Save(a[2], ImageFormat.Png); } return 0; }
+            if (a.Length == 3 && a[0] == "--tip") { using (var src = new Bitmap(a[1])) using (var b = new Bitmap(src)) { int y = 36; foreach (int k in new[] { 0, 8, 9, 10 }) using (var c = Paint2.Keys(b.Height, k == 8 || k == 9, k != 10, k)) using (var g = Graphics.FromImage(b)) { g.DrawImage(c, b.Width - c.Width - 36, y, c.Width, c.Height); y += c.Height + 12; } b.Save(a[2], ImageFormat.Png); } return 0; }
             if (a.Length == 3 && a[0] == "--capture")
             {
                 IntPtr h = IntPtr.Zero; foreach (var p in System.Diagnostics.Process.GetProcesses()) if (p.MainWindowTitle == a[1]) h = p.MainWindowHandle;
