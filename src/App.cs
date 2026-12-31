@@ -29,9 +29,10 @@ static class Paint2
     }
     static StringFormat Fmt(bool center) { return new StringFormat(StringFormat.GenericTypographic) { Alignment = center ? StringAlignment.Center : StringAlignment.Near, LineAlignment = center ? StringAlignment.Center : StringAlignment.Near }; }
 
-    static void Panel(Graphics g, RectangleF r, int alpha)
+    static void Panel(Graphics g, RectangleF r, int alpha, bool frame)
     {
         using (var b = new LinearGradientBrush(new RectangleF(r.X, r.Y - 1, r.Width, r.Height + 2), Color.FromArgb(alpha, 24, 17, 12), Color.FromArgb(alpha, 10, 8, 7), 90f)) g.FillRectangle(b, r);
+        if (!frame) return;
         using (var p = new Pen(Color.FromArgb(Math.Min(255, alpha + 20), Brass))) { g.DrawRectangle(p, r.X, r.Y, r.Width, r.Height); }
         using (var p = new Pen(Color.FromArgb(alpha / 3, Gold))) g.DrawRectangle(p, r.X + 3, r.Y + 3, r.Width - 6, r.Height - 6);
     }
@@ -62,25 +63,27 @@ static class Paint2
     }
     static void Quality(Graphics g) { g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality; g.TextRenderingHint = TextRenderingHint.AntiAlias; }
 
-    // 자막 띠: 게임 자막 바로 위에 그린다
+    // 영어 자막과 목표가 있던 자리를 그대로 덮는다
     public static void Subtitles(Graphics g, Size s, List<Block> l, Block goal, float scale, bool wide)
     {
-        Quality(g); float px = s.Height / 1080f * 27 * scale, pad = px * 0.55f, w = s.Height * 16f / 9 * 0.52f, bottom = s.Height * (wide ? 0.815f : 0.648f); // 방패와 과열 표시 위
+        Quality(g); float u = s.Height / 1080f, px = (wide ? 30 : 25) * u * scale, pad = 7 * u;
         if (goal != null)
         {
-            // 목표 배너의 오른쪽. 배너 아래에는 우두머리 체력이 나온다
-            float gp = px * 0.9f, x = s.Width / 2f + s.Height * 0.256f, o = Reader.ObjectiveArea(s).Top; var m = Measure(g, goal.Text, gp, Math.Max(200, s.Width - x - pad * 4));
-            var r = new RectangleF(x, o, m.Width + pad * 2, m.Height + pad);
-            Panel(g, r, 205); Text(g, goal.Text, gp, r, Gold, true);
+            var m = Measure(g, goal.Text, px, s.Width); float cx = goal.Box.X + goal.Box.Width / 2, cy = goal.Box.Y + goal.Box.Height / 2;
+            float gw = Math.Max(m.Width, goal.Box.Width) + pad * 4, gh = Math.Max(goal.Box.Height + pad, 34 * u);
+            var r = new RectangleF(cx - gw / 2, cy - gh / 2, gw, gh); Panel(g, r, 255, false); Text(g, goal.Text, px, r, Ink, true);
         }
         if (l.Count == 0) return;
-        var ts = l.Select(b => Wrap(g, Full(b), px, w)).ToList(); var hs = ts.Select(t => Measure(g, t, px, w + 40)).ToList(); float h = hs.Sum(x => x.Height) + pad * (1 + l.Count), y = bottom - h;
-        float ww = hs.Max(x => x.Width) + 2; var p = new RectangleF((s.Width - ww) / 2 - pad * 1.4f, y, ww + pad * 2.8f, h);
-        Panel(g, p, 205); y += pad;
+        var box = l.Select(b => b.Box).Aggregate(RectangleF.Union); float w = Math.Max(box.Width, (wide ? 1400 : 850) * u);
+        var ts = l.Select(b => Wrap(g, Full(b), px, w)).ToList(); var hs = ts.Select(t => Measure(g, t, px, w + 40)).ToList();
+        // 아래쪽 끝을 영어 자막에 맞추고, 줄이 늘면 위로 자란다
+        float tw = Math.Max(box.Width, hs.Max(x => x.Width)), th = Math.Max(box.Height, hs.Sum(x => x.Height) + pad * (l.Count - 1)), x0 = wide ? box.X + box.Width / 2 - tw / 2 : box.X, y = box.Bottom - th;
+        Panel(g, new RectangleF(x0 - pad * 1.5f, y - pad, tw + pad * 3, th + pad * 2), 255, false);
         for (int i = 0; i < l.Count; i++)
         {
-            var r = new RectangleF((s.Width - ww) / 2, y, ww + 40, hs[i].Height + 4);
-            Text(g, ts[i], px, r, Ink, false);
+            var r = new RectangleF(x0, y, tw + 40, hs[i].Height + 4);
+            if (wide && l[i].Speaker == null) r = new RectangleF(x0 - 20, y, tw + 40, hs[i].Height + 4);
+            Text(g, ts[i], px, r, Ink, wide && l[i].Speaker == null);
             if (l[i].Speaker != null) Text(g, l[i].Speaker + ":", px, r, Gold, false);
             y += hs[i].Height + pad;
         }
@@ -98,7 +101,7 @@ static class Paint2
             w = Math.Max(w, m.Width);
             var r = new RectangleF(b.Box.X - 5 * u, b.Box.Y - 4 * u, w + 6 * u, Math.Max(b.Box.Height, m.Height) + 8 * u);
             bool one = b.Lines == 1 && m.Height < px * 1.6f;
-            Panel(g, r, 255); Text(g, t, px, one ? r : new RectangleF(r.X + 5 * u, r.Y + 4 * u, w + 40, r.Height), Ink, one);
+            Panel(g, r, 255, true); Text(g, t, px, one ? r : new RectangleF(r.X + 5 * u, r.Y + 4 * u, w + 40, r.Height), Ink, one);
         }
     }
 }
@@ -126,7 +129,7 @@ class Overlay : Form
     [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr h, IntPtr dst, ref PT pos, ref PT size, IntPtr src, ref PT sp, int key, ref BLEND b, int flags);
 
     readonly Reader reader; readonly string title; readonly NotifyIcon tray; readonly float scale; readonly Rectangle? board;
-    volatile bool on = true, quit, whole, shot; bool wide; Rectangle win; string last = "";
+    volatile bool on = true, quit, whole, shot; bool wide; Rectangle win; IntPtr hwnd; Capture cap; bool legacy; string last = "";
 
     public Overlay(Reader r, string windowTitle, float textScale, bool second)
     {
@@ -150,13 +153,57 @@ class Overlay : Form
     void Shot() { if (whole) { whole = false; last = ""; Clear(); } else shot = true; }
     void Toggle() { on = !on; last = ""; if (!on && !whole) Clear(); }
 
+    IntPtr FindGame()
+    {
+        IntPtr h = IntPtr.Zero; var cls = new StringBuilder(64);
+        // 스팀의 게임 화면 창(SDL_app)과 실행기(WPF)도 제목이 같으므로 뺀다
+        do { h = FindWindowEx(IntPtr.Zero, h, null, title); cls.Clear(); if (h != IntPtr.Zero) GetClassName(h, cls, 64); } while (h != IntPtr.Zero && (cls.ToString() == "SDL_app" || cls.ToString().StartsWith("HwndWrapper")));
+        return h;
+    }
+
+    // 게임 창이 한 번 나타났다가(또는 Steam이 켠 실행기가 끝나고) 30초 동안 없으면 스스로 끝낸다
+    public void Watch(System.Diagnostics.Process game)
+    {
+        new Thread(() =>
+        {
+            bool seen = false; int gone = 0;
+            while (!quit && gone < 30)
+            {
+                if (FindGame() != IntPtr.Zero) { seen = true; gone = 0; } else if (seen || (game != null && game.HasExited)) gone++;
+                Thread.Sleep(1000);
+            }
+            if (!quit) try { BeginInvoke(new Action(Close)); } catch (InvalidOperationException) { }
+        }) { IsBackground = true }.Start();
+    }
+
     bool Locate()
     {
-        IntPtr h = IntPtr.Zero; RC r; var cls = new StringBuilder(64);
-        // 스팀의 게임 화면 창(SDL_app)과 실행기(WPF)도 제목이 같으므로 뺀다
-        do { h = FindWindowEx(IntPtr.Zero, h, null, title); cls.Clear(); if (h != IntPtr.Zero) GetClassName(h, cls, 64); } while (h != IntPtr.Zero && (cls.ToString() == "SDL_app" || cls.ToString().StartsWith("HwndWrapper"))); var p = new PT();
+        IntPtr h = FindGame(); RC r; var p = new PT();
         if (h == IntPtr.Zero || IsIconic(h) || (board == null && GetForegroundWindow() != h)) return false;
-        GetClientRect(h, out r); ClientToScreen(h, ref p); win = new Rectangle(p.X, p.Y, r.R, r.B); return r.R > 300 && r.B > 200;
+        GetClientRect(h, out r); ClientToScreen(h, ref p); hwnd = h; win = new Rectangle(p.X, p.Y, r.R, r.B); return r.R > 300 && r.B > 200;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct RC2 { public int L, T, R, B; }
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out RC2 r, int n);
+    // 게임 화면(테두리와 제목 줄을 뺀 부분) 한 장
+    Bitmap Frame()
+    {
+        if (!legacy)
+            try
+            {
+                if (cap == null || cap.Window != hwnd) { if (cap != null) cap.Dispose(); cap = null; cap = new Capture(hwnd); }
+                var f = cap.Latest(); RC2 o;
+                if (f != null)
+                {
+                    if (DwmGetWindowAttribute(hwnd, 9, out o, 16) != 0) { o.L = win.X; o.T = win.Y; }
+                    var part = Rectangle.Intersect(new Rectangle(0, 0, f.Width, f.Height), new Rectangle(Math.Max(0, win.X - o.L), Math.Max(0, win.Y - o.T), win.Width, win.Height));
+                    if (part.Width == win.Width && part.Height == win.Height) return f.Clone(part, f.PixelFormat);
+                }
+                return null;
+            }
+            catch (Exception ex) { legacy = true; File.AppendAllText(Path.Combine(Program.Data, "error.log"), DateTime.Now + " 창 캡처를 쓸 수 없어 화면을 직접 읽습니다. " + ex + "\r\n"); }
+        // 창 캡처가 안 되는 윈도우: 덮은 한글을 잠깐 지우고 화면을 뜬다
+        if (board == null && last != "") { Clear(); Thread.Sleep(50); last = ""; }
+        return Grab(win);
     }
     static Bitmap Grab(Rectangle r) { var b = new Bitmap(r.Width, r.Height, PixelFormat.Format32bppRgb); using (var g = Graphics.FromImage(b)) g.CopyFromScreen(r.Location, Point.Empty, r.Size); return b; }
 
@@ -170,20 +217,25 @@ class Overlay : Form
                 if (!Locate()) { if (last != "") { last = ""; whole = false; Clear(); } shot = false; Thread.Sleep(500); continue; }
                 if (shot)
                 {
-                    shot = false; if (board == null) { Clear(); Thread.Sleep(60); }
-                    using (var b = Grab(win)) { var l = reader.Whole(b); whole = true; last = "whole"; Show(g => Paint2.Whole(g, win.Size, l)); }
+                    shot = false;
+                    using (var b = Frame()) { if (b == null) continue; var l = reader.Whole(b); whole = true; last = "whole"; Show(g => Paint2.Whole(g, win.Size, l)); }
                     continue;
                 }
                 if (whole || !on) { Thread.Sleep(80); continue; }
-                var now = DateTime.UtcNow; bool w; Func<RectangleF, Bitmap> grab = f => { var r = Rectangle.Round(f); return Grab(new Rectangle(win.X + r.X, win.Y + r.Y, r.Width, r.Height)); };
-                var found = reader.Subtitles(win.Size, grab, out w); var ob = reader.Objective(win.Size, grab); if (found.Count > 0) wide = w;
+                var now = DateTime.UtcNow; bool w; List<Block> found; Block ob;
+                using (var b = Frame())
+                {
+                    if (b == null) { Thread.Sleep(100); continue; }
+                    Func<RectangleF, Bitmap> cut = f => b.Clone(Rectangle.Intersect(Rectangle.Round(f), new Rectangle(0, 0, b.Width, b.Height)), b.PixelFormat);
+                    found = reader.Subtitles(win.Size, cut, out w); ob = reader.Objective(win.Size, cut); if (found.Count > 0) wide = w;
+                }
                 // 한 번 못 읽었다고 깜빡이지 않게 잠시 붙들어 둔다
-                held.RemoveAll(h => (now - h.Item2).TotalMilliseconds > 900 || found.Any(f => f.En == h.Item1.En)); held.AddRange(found.Select(f => Tuple.Create(f, now)));
+                held.RemoveAll(h => (now - h.Item2).TotalMilliseconds > 900 || found.Any(f => f.En == h.Item1.En || f.Box.IntersectsWith(h.Item1.Box))); held.AddRange(found.Select(f => Tuple.Create(f, now)));
                 if (ob != null) goal = Tuple.Create(ob, now); else if (goal != null && (now - goal.Item2).TotalMilliseconds > 900) goal = null;
                 var show = held.Select(h => h.Item1).OrderBy(x => x.Box.Y).ToList(); var go = goal == null ? null : goal.Item1;
-                string sig = string.Join("|", show.Select(x => x.Speaker + x.Text)) + "#" + (go == null ? "" : go.Text);
+                string sig = string.Join("|", show.Select(x => x.Speaker + x.Text + (int)(x.Box.Y / 12) + "," + (int)(x.Box.X / 12))) + "#" + (go == null ? "" : go.Text);
                 if (sig != last && !whole && !shot) { last = sig; Show(g => Paint2.Subtitles(g, win.Size, show, go, scale, wide)); }
-                Thread.Sleep(180);
+                Thread.Sleep(legacy ? 1200 : 150);
             }
             catch (Exception ex) { File.AppendAllText(Path.Combine(Program.Data, "error.log"), DateTime.Now + " " + ex + "\r\n"); Thread.Sleep(1000); }
         }
@@ -227,6 +279,16 @@ static class Program
         return m;
     }
 
+    // Steam 시작 옵션의 %command%를 그대로 실행한다. 작업 폴더와 환경 변수는 Steam이 준 것을 물려준다.
+    static System.Diagnostics.Process StartGame(string[] a)
+    {
+        int i = 0;
+        while (i < a.Length && a[i].StartsWith("--")) i += a[i] == "--size" || a[i] == "--window" ? 2 : 1;
+        if (i >= a.Length) return null;
+        var rest = a.Skip(i + 1).Select(x => x.Length > 0 && x.IndexOfAny(new[] { ' ', '\t', '"' }) < 0 ? x : "\"" + System.Text.RegularExpressions.Regex.Replace(x, @"(\\*)(""|$)", m => m.Groups[1].Value + m.Groups[1].Value + (m.Groups[2].Value == "" ? "" : "\\\"")) + "\"");
+        return System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(a[i], string.Join(" ", rest)) { UseShellExecute = false });
+    }
+
     [STAThread]
     static int Main(string[] a)
     {
@@ -248,12 +310,20 @@ static class Program
                     }
                 return 0;
             }
+            if (a.Length == 3 && a[0] == "--capture")
+            {
+                IntPtr h = IntPtr.Zero; foreach (var p in System.Diagnostics.Process.GetProcesses()) if (p.MainWindowTitle == a[1]) h = p.MainWindowHandle;
+                using (var c = new Capture(h)) { var w = System.Diagnostics.Stopwatch.StartNew(); for (int i = 0; i < 10; i++) c.Latest(); log.AppendLine("한 장 " + w.ElapsedMilliseconds / 10 + "ms"); c.Latest().Save(a[2], ImageFormat.Png); }
+                File.WriteAllText(a[2] + ".txt", log.ToString()); return 0;
+            }
+            var game = StartGame(a); // 덧자막에 문제가 생겨도 게임은 켜지도록 먼저 실행한다
             bool first; using (new Mutex(true, "Vermintide2KoreanOverlay", out first))
             {
+                if (!first && game != null) { game.WaitForExit(); return 0; }
                 if (!first) { MessageBox.Show("이미 실행 중입니다. 작업 표시줄 오른쪽 아이콘을 확인하세요."); return 1; }
                 int t = Array.IndexOf(a, "--window"), z = Array.IndexOf(a, "--size"); float size = 1; if (z >= 0) float.TryParse(a[z + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out size);
                 Application.EnableVisualStyles(); var m = Load(dir, log); File.WriteAllText(Path.Combine(Data, "last.log"), log.ToString(), Encoding.UTF8);
-                Application.Run(new Overlay(new Reader(m), t >= 0 ? a[t + 1] : "Warhammer: Vermintide 2", size, a.Contains("--second"))); return 0;
+                var o = new Overlay(new Reader(m), t >= 0 ? a[t + 1] : "Warhammer: Vermintide 2", size, a.Contains("--second")); var _ = o.Handle; o.Watch(game); Application.Run(o); return 0;
             }
         }
         catch (Exception ex) { File.AppendAllText(Path.Combine(Data, "error.log"), DateTime.Now + " " + ex + "\r\n"); if (a.Length > 0 && a[0] == "--image") Console.Error.WriteLine(ex); else MessageBox.Show(ex.Message, "버민타이드 2 한글 덧자막"); return 1; }

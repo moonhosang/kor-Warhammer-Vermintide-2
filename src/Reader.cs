@@ -71,12 +71,14 @@ class Reader
     // "이름: 대사"에서 이름을 떼고 대조한다. 쌍점을 못 읽었으면 아는 이름일 때만 뗀다.
     Block Speech(string t)
     {
-        Block best = null; var w = t.Split(' ');
+        Block best = null; var w = t.Split(' '); double all = 0;
         for (int k = 0; k <= 4 && k < w.Length; k++)
         {
             string head = string.Join(" ", w.Take(k)).TrimEnd(':', ';', '.', ' '), body = string.Join(" ", w.Skip(k));
             var h = m.Find(body); if (h == null || Matcher.Norm(h.En).Length < 4) continue;
-            string sp = null; double s = h.Score;
+            string sp = null; double s = h.Score; if (k == 0) all = s;
+            // 쌍점이 없는데 통째로 읽어도 그만큼 맞으면, 첫 낱말은 이름이 아니라 대사의 일부다 ("Legend tell that...")
+            if (k > 0 && !Regex.IsMatch(w[k - 1], "[:;]$") && all >= h.Score) continue;
             if (k > 0) { var n = m.Find(head); if (n != null && n.Ko.Length <= 24) { sp = n.Ko; s += 0.15; } else if (w[k - 1].EndsWith(":")) { sp = head; s -= 0.02 * k; } else continue; }
             if (best == null || s > best.Score) best = new Block { Speaker = sp, Text = h.Ko, En = h.En, Score = s };
         }
@@ -124,13 +126,14 @@ class Reader
     {
         wide = false; List<Block> l;
         using (var b = grab(SubtitleArea(s))) l = Translate(Join(Read(b, new RectangleF(0, 0, b.Width, b.Height), Math.Max(1f, 1620f / s.Height))), true, 6);
-        if (l.Count > 0) return l;
+        l.ForEach(x => x.Box.Offset(SubtitleArea(s).Location)); if (l.Count > 0) return l;
         using (var b = grab(CinematicArea(s))) l = Translate(Join(Read(b, new RectangleF(0, 0, b.Width, b.Height), Math.Max(1f, 1620f / s.Height))), true, 4);
-        l.RemoveAll(x => Matcher.Norm(x.En).Length < 18); wide = l.Count > 0; return l;
+        l.RemoveAll(x => Matcher.Norm(x.En).Length < 18); l.ForEach(x => x.Box.Offset(CinematicArea(s).Location)); wide = l.Count > 0; return l;
     }
     public Block Objective(Size s, Func<RectangleF, Bitmap> grab)
     {
-        using (var b = grab(ObjectiveArea(s))) return Translate(Read(b, new RectangleF(0, 0, b.Width, b.Height), Math.Max(1f, 1620f / s.Height)), false, 2).OrderByDescending(x => x.Score).FirstOrDefault();
+        Block o; using (var b = grab(ObjectiveArea(s))) o = Translate(Read(b, new RectangleF(0, 0, b.Width, b.Height), Math.Max(1f, 1620f / s.Height)), false, 2).OrderByDescending(x => x.Score).FirstOrDefault();
+        if (o != null) o.Box.Offset(ObjectiveArea(s).Location); return o;
     }
     public List<Block> Whole(Bitmap b)
     {
