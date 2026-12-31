@@ -305,7 +305,7 @@ class Overlay : Glass
         reader = r; title = windowTitle; scale = textScale;
         Text = "버민타이드 2 한글 덧자막";
         if (second) { var o = Screen.AllScreens.FirstOrDefault(x => !x.Primary); if (o != null) board = o.Bounds; }
-        var menu = new ContextMenuStrip(); menu.Items.Add("스킬 설명 번역 켜기/끄기 (F9)", null, (a, b) => Shot()); menu.Items.Add("다시 번역 (F8)", null, (a, b) => Again()); menu.Items.Add("자막 켜기/끄기 (F7)", null, (a, b) => Toggle()); menu.Items.Add("끝내기", null, (a, b) => Close());
+        var menu = new ContextMenuStrip(); menu.Items.Add("스킬 설명 번역 켜기/끄기 (F9)", null, (a, b) => Shot()); menu.Items.Add("다시 번역 (F8)", null, (a, b) => Again()); menu.Items.Add("자막 켜기/끄기 (F7)", null, (a, b) => Toggle()); menu.Items.Add("끝내기", null, (a, b) => { Program.Bye(); Close(); });
         tray = new NotifyIcon { Icon = SystemIcons.Application, Text = Text, Visible = true, ContextMenuStrip = menu };
     }
     protected override void OnLoad(EventArgs e)
@@ -504,6 +504,10 @@ static class Program
         return System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(a[i], string.Join(" ", rest)) { UseShellExecute = false });
     }
 
+    const string Quit = "Vermintide2KoreanOverlayQuit";
+    // 사용자가 직접 끝냈다고, 기다리는 다른 덧자막에 알린다
+    public static void Bye() { try { using (var e = EventWaitHandle.OpenExisting(Quit)) e.Set(); } catch (WaitHandleCannotBeOpenedException) { } }
+
     [STAThread]
     static int Main(string[] a)
     {
@@ -534,10 +538,17 @@ static class Program
                 File.WriteAllText(a[2] + ".txt", log.ToString()); return 0;
             }
             var game = StartGame(a); // 덧자막에 문제가 생겨도 게임은 켜지도록 먼저 실행한다
-            bool first; using (new Mutex(true, "Vermintide2KoreanOverlay", out first))
+            bool first; using (var one = new Mutex(true, "Vermintide2KoreanOverlay", out first))
             {
-                if (!first && game != null) { game.WaitForExit(); return 0; }
-                if (!first) { MessageBox.Show("이미 실행 중입니다. 작업 표시줄 오른쪽 아이콘을 확인하세요."); return 1; }
+                // 이름만 남아 있고 맡은 덧자막은 없을 수 있다. 정말 비었는지 잡아 보고 정한다
+                if (!first) try { first = one.WaitOne(0); } catch (AbandonedMutexException) { first = true; }
+                // Steam으로 켰는데 덧자막이 이미 있으면 자막은 그쪽에 맡기고 기다린다. 그쪽이 꺼지면 이어받는다. 사용자가 "끝내기"로 껐으면 되살리지 않는다
+                if (!first && game != null) using (var bye = new EventWaitHandle(false, EventResetMode.ManualReset, Quit))
+                {
+                    while (!first) { if (game.WaitForExit(500)) return 0; try { first = one.WaitOne(0); } catch (AbandonedMutexException) { first = true; } }
+                    if (bye.WaitOne(0)) { one.ReleaseMutex(); game.WaitForExit(); return 0; }
+                }
+                if (!first) return 0; // 이미 켜져 있으면 조용히 물러난다
                 int t = Array.IndexOf(a, "--window"), z = Array.IndexOf(a, "--size"); float size = 1; if (z >= 0) float.TryParse(a[z + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out size);
                 Application.EnableVisualStyles(); var m = Load(dir, log); File.WriteAllText(Path.Combine(Data, "last.log"), log.ToString(), Encoding.UTF8);
                 var o = new Overlay(new Reader(m), t >= 0 ? a[t + 1] : "Warhammer: Vermintide 2", size, a.Contains("--second")); var _ = o.Handle; o.Watch(game); Application.Run(o); return 0;

@@ -2,7 +2,7 @@
 
 Warhammer: Vermintide 2(워해머: 버민타이드 2, Steam)를 한국어로 즐기기 위한 비공식 **한글 덧자막** 프로그램입니다. **대사 자막과 스킬 설명을 한글로 보는 용도**이며, 화면에 나온 영어를 읽어 같은 자리에 한글을 띄웁니다.
 
-**[내려받기 (v1.2.5)](VT2_Korean_Overlay.zip)** (열린 화면에서 "Download raw file"을 누르세요)
+**[내려받기 (v1.2.6)](VT2_Korean_Overlay.zip)** (열린 화면에서 "Download raw file"을 누르세요)
 
 ![대사 자막](images/subtitle.jpg)
 ![대사 자막](images/subtitle2.jpg)
@@ -78,6 +78,8 @@ Warhammer: Vermintide 2(워해머: 버민타이드 2, Steam)를 한국어로 즐
 
 **게임 창이 사라지고 5분이 지나면 덧자막도 스스로 꺼집니다.** 실행기(PLAY를 누르는 창)가 떠 있는 동안은 시간을 세지 않으므로 천천히 시작해도 됩니다. 실행 옵션으로 켰다면 그 5분 동안 Steam에 게임이 실행 중으로 보일 수 있습니다. 바로 끄려면 아래처럼 "끝내기"를 고르세요. 스스로 꺼지는 것은 실제 게임으로 확인했고, 실행 옵션은 대신 띄운 시험용 프로그램으로만 확인했습니다.
 
+여러 번 켜도 덧자막은 하나만 돕니다. 나중에 켠 것은 조용히 물러납니다.
+
 끝내려면 작업 표시줄 오른쪽의 아이콘을 오른쪽 단추로 눌러 "끝내기"를 고릅니다.
 
 실행할 때 붙일 수 있는 옵션: `--size 1.2`(자막 크기), `--second`(게임 화면이 아니라 두 번째 모니터에 한글을 표시).
@@ -107,8 +109,8 @@ Warhammer: Vermintide 2(워해머: 버민타이드 2, Steam)를 한국어로 즐
 
 | 파일 | SHA-256 |
 |---|---|
-| `VT2_Korean_Overlay.zip` | `48e8431ade07fce907e64c9ebb38e223c05696e23eeb2793af3ebfeea0118a1b` |
-| `VT2KoreanOverlay.exe` | `9a0e5c57e452c36272c3a25035ae5c4df3b24f899d34d4dd4fed5759656565c9` |
+| `VT2_Korean_Overlay.zip` | `84ac7fe91799abd440ebe752167cdd5f2c85b01651653884ce75a5a511288dbe` |
+| `VT2KoreanOverlay.exe` | `130b24ed2d87c91e41cdfff5324d98cf72c238cb2fa6b7c85febea5d2ddce01c` |
 
 ## 제거
 Steam 실행 옵션에 적은 줄을 지우고, 프로그램을 끝낸 뒤 폴더를 지웁니다. 게임에는 되돌릴 것이 없습니다.
