@@ -15,7 +15,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Vermintide 2 Korean Overlay")]
 [assembly: AssemblyProduct("Vermintide 2 Korean Overlay")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
 
 static class Paint2
 {
@@ -41,12 +41,12 @@ static class Paint2
         using (var path = new GraphicsPath()) using (var f = Fmt(center)) using (var pen = new Pen(Color.FromArgb(230, 0, 0, 0), Math.Max(2f, px / 8)) { LineJoin = LineJoin.Round }) using (var b = new SolidBrush(c))
         { path.AddString(s, body, 0, px, r, f); g.DrawPath(pen, path); g.FillPath(b, path); }
     }
-    static SizeF Measure(Graphics g, string s, float px, float width)
+    public static SizeF Measure(Graphics g, string s, float px, float width)
     {
         using (var f = new Font(body, px, FontStyle.Regular, GraphicsUnit.Pixel)) using (var fm = Fmt(false)) return g.MeasureString(s, f, new SizeF(width, 4000), fm);
     }
     // 한글은 그냥 두면 글자 단위로 줄이 바뀐다. 띄어쓰기에서만 바꾼다.
-    static string Wrap(Graphics g, string s, float px, float width)
+    public static string Wrap(Graphics g, string s, float px, float width)
     {
         var o = new StringBuilder();
         foreach (var para in s.Split('\n'))
@@ -61,7 +61,7 @@ static class Paint2
         }
         return o.ToString().TrimEnd('\n');
     }
-    static void Quality(Graphics g) { g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality; g.TextRenderingHint = TextRenderingHint.AntiAlias; }
+    public static void Quality(Graphics g) { g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality; g.TextRenderingHint = TextRenderingHint.AntiAlias; }
 
     // 영어 자막과 목표가 있던 자리를 그대로 덮는다
     public static void Subtitles(Graphics g, Size s, List<Block> l, Block goal, float scale, bool wide)
@@ -69,48 +69,138 @@ static class Paint2
         Quality(g); float u = s.Height / 1080f, px = (wide ? 30 : 25) * u * scale, pad = 7 * u;
         if (goal != null)
         {
-            var m = Measure(g, goal.Text, px, s.Width); float cx = goal.Box.X + goal.Box.Width / 2, cy = goal.Box.Y + goal.Box.Height / 2;
-            float gw = Math.Max(m.Width, goal.Box.Width) + pad * 4, gh = Math.Max(goal.Box.Height + pad, 34 * u);
+            var m = Measure(g, goal.Text, px, s.Width); float cx = s.Width / 2f, cy = goal.Box.Y + goal.Box.Height / 2;
+            float gw = Math.Max(m.Width, 2 * Math.Max(cx - goal.Box.X, goal.Box.Right - cx)) + pad * 4, gh = Math.Max(goal.Box.Height + pad, 34 * u);
             var r = new RectangleF(cx - gw / 2, cy - gh / 2, gw, gh); Panel(g, r, 255, false); Text(g, goal.Text, px, r, Ink, true);
         }
-        if (l.Count == 0) return;
-        var box = l.Select(b => b.Box).Aggregate(RectangleF.Union); float w = Math.Max(box.Width, (wide ? 1400 : 850) * u);
-        var ts = l.Select(b => Wrap(g, Full(b), px, w)).ToList(); var hs = ts.Select(t => Measure(g, t, px, w + 40)).ToList();
-        // 아래쪽 끝을 영어 자막에 맞추고, 줄이 늘면 위로 자란다
-        float tw = Math.Max(box.Width, hs.Max(x => x.Width)), th = Math.Max(box.Height, hs.Sum(x => x.Height) + pad * (l.Count - 1)), x0 = wide ? box.X + box.Width / 2 - tw / 2 : box.X, y = box.Bottom - th;
-        Panel(g, new RectangleF(x0 - pad * 1.5f, y - pad, tw + pad * 3, th + pad * 2), 255, false);
-        for (int i = 0; i < l.Count; i++)
+        foreach (var p in Place(g, s, l, scale, wide))
         {
-            var r = new RectangleF(x0, y, tw + 40, hs[i].Height + 4);
-            if (wide && l[i].Speaker == null) r = new RectangleF(x0 - 20, y, tw + 40, hs[i].Height + 4);
-            Text(g, ts[i], px, r, Ink, wide && l[i].Speaker == null);
-            if (l[i].Speaker != null) Text(g, l[i].Speaker + ":", px, r, Gold, false);
-            y += hs[i].Height + pad;
+            foreach (var r in p.Cover) using (var br = new SolidBrush(Color.FromArgb(255, 15, 12, 10))) g.FillRectangle(br, r);
+            for (int i = 0; i < p.Lines.Length; i++) Text(g, p.Lines[i], p.Px, new RectangleF(p.At[i].X, p.At[i].Y, 4000, 200), Ink, false);
+            if (p.Name != "") Text(g, p.Name + ":", p.Px, new RectangleF(p.At[0].X, p.At[0].Y, 4000, 200), Gold, false);
         }
     }
-    static string Full(Block b) { return b.Speaker == null ? b.Text : b.Speaker + ": " + b.Text; }
 
-    // 화면 전체 번역: 영어가 있던 자리를 한글로 덮는다
-    public static void Whole(Graphics g, Size s, List<Block> l)
+    public class Spot { public string Name; public string[] Lines; public PointF[] At; public float Px; public List<RectangleF> Cover = new List<RectangleF>(); }
+
+    // 한글은 영어가 쓰던 줄 수와 자리를 넘지 않는다. 넘치면 글자를 줄이고, 그래도 넘치면 이름을 짧게 쓴다.
+    // 가리는 곳은 영어가 있던 줄과 한글이 놓이는 줄뿐이다. 대사 사이와 줄 끝의 빈 곳은 게임 화면을 그대로 둔다.
+    public static List<Spot> Place(Graphics g, Size s, List<Block> l, float scale, bool wide)
     {
-        Quality(g); float u = s.Height / 1080f;
-        foreach (var b in l.OrderBy(x => x.Box.Y))
+        float u = s.Height / 1080f, max = (wide ? 28 : 22) * u * scale, min = Math.Min(max, (wide ? 22 : 18) * u * scale), full = (wide ? 1400 : 850) * u, limit = float.MaxValue; var res = new List<Spot>();
+        foreach (var b in l.OrderByDescending(x => x.Box.Bottom))
         {
-            float line = b.Box.Height / Math.Max(1, b.Lines), px = Math.Max(18 * u, Math.Min(line * 1.1f, 46 * u)), w = Math.Max(b.Box.Width, 60 * u) + 8 * u; string t = Wrap(g, b.Text, px, w); SizeF m = Measure(g, t, px, w + 40);
-            while (m.Height > b.Box.Height + 8 * u && px > 18 * u) { px -= 1; t = Wrap(g, b.Text, px, w); m = Measure(g, t, px, w + 40); }
-            w = Math.Max(w, m.Width);
-            var r = new RectangleF(b.Box.X - 5 * u, b.Box.Y - 4 * u, w + 6 * u, Math.Max(b.Box.Height, m.Height) + 8 * u);
-            bool one = b.Lines == 1 && m.Height < px * 1.6f;
-            Panel(g, r, 255, true); Text(g, t, px, one ? r : new RectangleF(r.X + 5 * u, r.Y + 4 * u, w + 40, r.Height), Ink, one);
+            var rows = b.Rows.Count > 0 ? b.Rows.OrderBy(r => r.Y).ToList() : new List<RectangleF> { b.Box }; int n = rows.Count; bool center = wide && string.IsNullOrEmpty(b.Speaker);
+            float left = rows.Min(r => r.X), w = rows.Max(r => r.Right) - left, px = max; string name = b.Speaker ?? "", text = b.Text.Replace("\n", " "); string[] t = null;
+            Func<string, float, float, string[]> wrap = (who, size, width) => Wrap(g, (who == "" ? "" : who + ": ") + text, size, width).Split('\n');
+            // 1) 영어 폭 안에서, 2) 자막 폭 안에서 줄 수를 지키는 가장 큰 글자를 찾는다. 한 줄짜리는 오른쪽으로 조금 길어지는 편이 작아지는 것보다 낫다
+            var tries = new List<Tuple<string, float, float>>();
+            foreach (var who in new[] { name, Short(name) }.Distinct())
+            {
+                for (float q = max; q >= min + (max - min) / 2; q -= 0.5f * u) tries.Add(Tuple.Create(who, q, w));
+                for (float q = max; q >= min; q -= 0.5f * u) tries.Add(Tuple.Create(who, q, Math.Max(w, full)));
+            }
+            foreach (var c in tries) { t = wrap(c.Item1, c.Item2, c.Item3); name = c.Item1; px = c.Item2; if (t.Length <= n) break; }
+            float pitch = n > 1 ? (rows[n - 1].Y - rows[0].Y) / (n - 1) : 29 * u * (wide ? 1.25f : 1); pitch = Math.Max(px * 1.18f, Math.Min(pitch, 40 * u));
+            // 줄마다 영어 줄의 가운데 높이에 맞춘다. 줄이 모자라면 위로 늘리고, 아래 대사를 덮지 않게 한다
+            float first = rows[0].Y + rows[0].Height / 2; if (t.Length > n) first = rows[n - 1].Y + rows[n - 1].Height / 2 - pitch * (t.Length - 1);
+            float last = first + pitch * (t.Length - 1) + pitch / 2; if (last > limit && t.Length > n) first -= last - limit;
+            var spot = new Spot { Name = name, Lines = t, Px = px, At = new PointF[t.Length] }; float pad = 6 * u;
+            // 줄이 바뀐 영어는 마지막 줄만 빼고 폭 끝까지 차 있다. 끝 낱말을 못 읽었어도 남지 않게 덮는다
+            if (!center) for (int i = 0; i < n - 1; i++) rows[i] = new RectangleF(rows[i].X, rows[i].Y, Math.Max(rows[i].Width, full), rows[i].Height);
+            foreach (var r in rows) spot.Cover.Add(new RectangleF(r.X - pad, r.Y + r.Height / 2 - Math.Max(r.Height + 4 * u, pitch) / 2, r.Width + pad * 2, Math.Max(r.Height + 4 * u, pitch)));
+            for (int i = 0; i < t.Length; i++)
+            {
+                var m = Measure(g, t[i], px, 100000); float mid = i < n && t.Length <= n ? rows[i].Y + rows[i].Height / 2 : first + pitch * i, x = center ? rows.Average(r => r.X + r.Width / 2) - m.Width / 2 : left;
+                spot.At[i] = new PointF(x, mid - m.Height / 2); spot.Cover.Add(new RectangleF(x - pad, mid - pitch / 2, m.Width + pad * 2, pitch));
+            }
+            limit = spot.Cover.Min(r => r.Y); res.Add(spot);
+        }
+        return res;
+    }
+    static string Short(string name) { int i = name.IndexOf(' '); return i < 0 ? name : name.EndsWith("솔츠파이어") ? "솔츠파이어" : name.Substring(0, i); }
+    // 단축키와 지금 상태를 적은 판. 방금 누른 줄은 밝게 표시한다
+    public static Bitmap Keys(int height, bool screen, bool subs, int pressed)
+    {
+        float u = height / 1080f, px = 21 * u, line = 36 * u, pad = 16 * u, key = 54 * u, state = 78 * u; Color off = Color.FromArgb(150, 142, 130), lit = Color.FromArgb(150, 214, 96);
+        var rows = new[] { new[] { "F8", "다시 번역", pressed == 8 ? (screen || subs ? "실행" : "꺼져 있음") : "" }, new[] { "F9", "화면 전체 번역", screen ? "ON" : "OFF" }, new[] { "F10", "자막", subs ? "ON" : "OFF" } }; int[] id = { 8, 9, 10 };
+        float w = pad * 2 + key + 150 * u + state, h = line * rows.Length + pad; var b = new Bitmap((int)w, (int)h, PixelFormat.Format32bppPArgb);
+        using (var g = Graphics.FromImage(b))
+        {
+            Quality(g); Panel(g, new RectangleF(0, 0, w, h), 215, false);
+            for (int i = 0; i < rows.Length; i++)
+            {
+                float y = pad / 2 + line * i, ty = y + (line - px * 1.25f) / 2; if (id[i] == pressed) using (var br = new SolidBrush(Color.FromArgb(70, Gold))) g.FillRectangle(br, 0, y, w, line);
+                Text(g, rows[i][0], px, new RectangleF(pad, ty, w, line), Gold, false); Text(g, rows[i][1], px, new RectangleF(pad + key, ty, w, line), Ink, false);
+                var m = Measure(g, rows[i][2], px, 9999); Text(g, rows[i][2], px, new RectangleF(w - pad - m.Width, ty, w, line), rows[i][2] == "ON" || rows[i][2] == "실행" ? lit : off, false);
+            }
+        }
+        return b;
+    }
+    static string Full(Block b) { return string.IsNullOrEmpty(b.Speaker) ? b.Text : b.Speaker + ": " + b.Text; }
+
+    // 화면 전체 번역의 글 한 덩이. 원래 글자의 자리, 정렬, 색을 따른다
+    public static void Label(Graphics g, Item i, Color c, float u, int screen)
+    {
+        var t = i.Tight; float px = i.Px, w; string s; SizeF m; bool one = i.B.Rows.Count == 1;
+        for (; ; px -= Math.Max(0.5f, px * 0.03f))
+        {
+            if (one) { s = i.B.Text.Replace("\n", " "); m = Measure(g, s, px, 100000); w = Math.Max(t.Width * 1.06f, t.Width + 6 * u); if (m.Width <= w || px <= Math.Max(14 * u, i.Px * 0.72f)) break; }
+            else { w = t.Width + 4 * u; s = Wrap(g, i.B.Text, px, w); m = Measure(g, s, px, w + 60); if (m.Height <= t.Height * 1.08f || px <= Math.Max(14 * u, i.Px * 0.72f)) break; }
+        }
+        float x = i.Align < 0 ? t.X : i.Align > 0 ? t.Right - m.Width : t.X + t.Width / 2 - m.Width / 2, y = one ? t.Y + t.Height / 2 - m.Height / 2 : t.Y - px * 0.12f;
+        x = Math.Max(2, Math.Min(x, screen - m.Width - 2));
+        int light = Math.Max(c.R, Math.Max(c.G, c.B)); if (light > 90 && light < 150) c = Color.FromArgb(c.R * 150 / light, c.G * 150 / light, c.B * 150 / light);
+        using (var path = new GraphicsPath()) using (var f = new StringFormat(StringFormat.GenericTypographic) { Alignment = one || i.Align < 0 ? StringAlignment.Near : StringAlignment.Center })
+        {
+            path.AddString(s, body, 0, px, new RectangleF(x, y, m.Width + (i.Align < 0 || one ? 60 : 0), m.Height + 40), f);
+            if (light > 90) using (var sh = (GraphicsPath)path.Clone()) using (var mv = new Matrix()) using (var pen = new Pen(Color.FromArgb(110, 0, 0, 0), 2.4f * u) { LineJoin = LineJoin.Round }) using (var d = new SolidBrush(Color.FromArgb(200, 0, 0, 0))) { g.DrawPath(pen, path); mv.Translate(1.4f * u, 1.6f * u); sh.Transform(mv); g.FillPath(d, sh); }
+            using (var br = new SolidBrush(c)) g.FillPath(br, path);
         }
     }
 }
 
-class Overlay : Form
+// 클릭이 통과하고 앞으로 나서지 않는 투명 창
+class Glass : Form
 {
-    [StructLayout(LayoutKind.Sequential)] struct PT { public int X, Y; }
-    [StructLayout(LayoutKind.Sequential)] struct RC { public int L, T, R, B; }
+    [StructLayout(LayoutKind.Sequential)] protected struct PT { public int X, Y; }
     [StructLayout(LayoutKind.Sequential, Pack = 1)] struct BLEND { public byte Op, Flags, Alpha, Format; }
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
+    [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr h, IntPtr dst, ref PT pos, ref PT size, IntPtr src, ref PT sp, int key, ref BLEND b, int flags);
+    public Glass() { FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual; }
+    protected override CreateParams CreateParams { get { var p = base.CreateParams; p.ExStyle |= 0x80000 | 0x20 | 0x8 | 0x80 | 0x8000000; return p; } }
+    protected override bool ShowWithoutActivation { get { return true; } }
+    public void Paste(Bitmap b, Point at)
+    {
+        IntPtr s = GetDC(IntPtr.Zero), d = CreateCompatibleDC(s), h = b.GetHbitmap(Color.FromArgb(0)), o = SelectObject(d, h);
+        var p = new PT { X = at.X, Y = at.Y }; var z = new PT { X = b.Width, Y = b.Height }; var q = new PT(); var bl = new BLEND { Alpha = 255, Format = 1 };
+        UpdateLayeredWindow(Handle, s, ref p, ref z, d, ref q, 0, ref bl, 2);
+        SelectObject(d, o); DeleteObject(h); DeleteDC(d); ReleaseDC(IntPtr.Zero, s);
+    }
+}
+
+// 오른쪽 위의 상태판. 화면을 읽는 일과 따로 돌아 키를 누르면 바로 뜬다
+class Badge : Glass
+{
+    readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer(); string shown = "";
+    public Badge() { Text = "버민타이드 2 한글 덧자막 상태"; timer.Tick += (a, b) => Away(); }
+    public void Pop(Rectangle win, bool screen, bool subs, int pressed, int ms)
+    {
+        if (pressed == 0 && shown != "" && !shown.EndsWith("|0")) return; // 방금 누른 키의 표시를 제목 화면 안내가 덮지 않게 한다
+        timer.Stop(); timer.Interval = ms; timer.Start(); string now = win + "|" + screen + subs + "|" + pressed; if (now == shown) return; shown = now;
+        using (var b = Paint2.Keys(win.Height, screen, subs, pressed)) { int m = win.Height / 30; Paste(b, new Point(win.Right - b.Width - m, win.Y + m)); } if (!Visible) Show();
+    }
+    public void Away() { timer.Stop(); if (shown == "") return; shown = ""; Hide(); }
+}
+
+class Overlay : Glass
+{
+    [StructLayout(LayoutKind.Sequential)] struct RC { public int L, T, R, B; }
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
     [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out RC r);
@@ -120,38 +210,38 @@ class Overlay : Form
     [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h, int id, uint mod, uint vk);
     [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h, int id);
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
-    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
-    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
-    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
-    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
-    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
-    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
-    [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr h, IntPtr dst, ref PT pos, ref PT size, IntPtr src, ref PT sp, int key, ref BLEND b, int flags);
 
     readonly Reader reader; readonly string title; readonly NotifyIcon tray; readonly float scale; readonly Rectangle? board;
-    volatile bool on = true, quit, whole, shot; bool wide; Rectangle win; IntPtr hwnd; Capture cap; bool legacy; string last = "";
+    volatile bool on = true, quit, whole, shot, again; bool wide; Rectangle win; IntPtr hwnd; Capture cap; bool legacy; Scene scene; string last = "";
 
     public Overlay(Reader r, string windowTitle, float textScale, bool second)
     {
         reader = r; title = windowTitle; scale = textScale;
-        FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual; Text = "버민타이드 2 한글 덧자막";
+        Text = "버민타이드 2 한글 덧자막";
         if (second) { var o = Screen.AllScreens.FirstOrDefault(x => !x.Primary); if (o != null) board = o.Bounds; }
-        var menu = new ContextMenuStrip(); menu.Items.Add("화면 전체 번역 (F9)", null, (a, b) => Shot()); menu.Items.Add("자막 켜기/끄기 (F10)", null, (a, b) => Toggle()); menu.Items.Add("끝내기", null, (a, b) => Close());
+        var menu = new ContextMenuStrip(); menu.Items.Add("다시 번역 (F8)", null, (a, b) => Again()); menu.Items.Add("화면 번역 켜기/끄기 (F9)", null, (a, b) => Shot()); menu.Items.Add("자막 켜기/끄기 (F10)", null, (a, b) => Toggle()); menu.Items.Add("끝내기", null, (a, b) => Close());
         tray = new NotifyIcon { Icon = SystemIcons.Application, Text = Text, Visible = true, ContextMenuStrip = menu };
-        tray.ShowBalloonTip(4000, Text, "F9 화면 전체 번역, F10 자막 켜기/끄기. 끝내려면 이 아이콘을 오른쪽 단추로 누르세요.", ToolTipIcon.Info);
     }
-    protected override CreateParams CreateParams { get { var p = base.CreateParams; p.ExStyle |= 0x80000 | 0x20 | 0x8 | 0x80 | 0x8000000; return p; } }
-    protected override bool ShowWithoutActivation { get { return true; } }
     protected override void OnLoad(EventArgs e)
     {
         base.OnLoad(e);
-        if (!RegisterHotKey(Handle, 1, 0x4000, (uint)Keys.F9) | !RegisterHotKey(Handle, 2, 0x4000, (uint)Keys.F10)) tray.ShowBalloonTip(4000, Text, "F9 또는 F10을 다른 프로그램이 쓰고 있습니다. 아이콘 메뉴를 쓰세요.", ToolTipIcon.Warning);
         new Thread(Loop) { IsBackground = true }.Start();
     }
-    protected override void OnFormClosing(FormClosingEventArgs e) { quit = true; UnregisterHotKey(Handle, 1); UnregisterHotKey(Handle, 2); tray.Dispose(); base.OnFormClosing(e); }
-    protected override void WndProc(ref Message m) { if (m.Msg == 0x312) { if ((int)m.WParam == 1) Shot(); else Toggle(); } base.WndProc(ref m); }
-    void Shot() { if (whole) { whole = false; last = ""; Clear(); } else shot = true; }
-    void Toggle() { on = !on; last = ""; if (!on && !whole) Clear(); }
+    protected override void OnFormClosing(FormClosingEventArgs e) { quit = true; Hook(false); tray.Dispose(); base.OnFormClosing(e); }
+    readonly Badge badge = new Badge(); bool keys, warned;
+    // 게임이 앞에 있을 때만 키를 잡는다. 다른 프로그램에서는 F8, F9, F10이 원래대로 듣는다
+    void Hook(bool want)
+    {
+        if (keys == want) return; keys = want;
+        if (!want) { for (int i = 1; i <= 3; i++) UnregisterHotKey(Handle, i); badge.Away(); return; }
+        bool ok = RegisterHotKey(Handle, 1, 0x4000, (uint)Keys.F9) & RegisterHotKey(Handle, 2, 0x4000, (uint)Keys.F10) & RegisterHotKey(Handle, 3, 0x4000, (uint)Keys.F8);
+        if (!ok && !warned) { warned = true; tray.ShowBalloonTip(4000, Text, "F8, F9, F10 가운데 하나를 다른 프로그램이 쓰고 있습니다. 아이콘 메뉴를 쓰세요.", ToolTipIcon.Warning); }
+    }
+    protected override void WndProc(ref Message m) { if (m.Msg == 0x312) { int k = (int)m.WParam; if (k == 1) Shot(); else if (k == 2) Toggle(); else Again(); } base.WndProc(ref m); }
+    void State(int pressed, int ms) { if (win.Width > 0) badge.Pop(board ?? win, whole || shot, on, pressed, ms); }
+    void Shot() { if (whole || shot) { shot = false; whole = false; last = ""; Clear(); } else shot = true; State(9, 2500); }
+    void Toggle() { on = !on; last = ""; if (!on && !whole) Clear(); State(10, 2500); }
+    void Again() { again = true; State(8, 2500); }
 
     IntPtr FindGame()
     {
@@ -209,33 +299,55 @@ class Overlay : Form
 
     void Loop()
     {
-        var held = new List<Tuple<Block, DateTime>>(); Tuple<Block, DateTime> goal = null;
+        var held = new List<Tuple<Block, DateTime>>(); Tuple<Block, DateTime> goal = null; System.Threading.Tasks.Task<Tuple<List<Block>, bool, Block>> subs = null; bool nudged = false; DateTime seen = DateTime.MinValue; bool away = false;
         while (!quit)
         {
             try
             {
-                if (!Locate()) { if (last != "") { last = ""; whole = false; Clear(); } shot = false; Thread.Sleep(500); continue; }
-                if (shot)
-                {
-                    shot = false;
-                    using (var b = Frame()) { if (b == null) continue; var l = reader.Whole(b); whole = true; last = "whole"; Show(g => Paint2.Whole(g, win.Size, l)); }
-                    continue;
-                }
-                if (whole || !on) { Thread.Sleep(80); continue; }
-                var now = DateTime.UtcNow; bool w; List<Block> found; Block ob;
+                bool here = Locate(), front = hwnd != IntPtr.Zero && GetForegroundWindow() == hwnd; if (front != keys) BeginInvoke(new Action(() => Hook(front)));
+                // 다른 창에 다녀와도 켜고 끈 상태는 그대로 둔다. 화면만 새로 읽는다
+                if (!here) { if (last != "") Clear(); last = ""; away = true; held.Clear(); goal = null; Thread.Sleep(250); continue; }
+                if (away) { away = false; if (whole) { scene = new Scene(reader); last = "whole"; } }
+                if (shot) { shot = false; scene = new Scene(reader); whole = true; last = "whole"; Clear(); }
+                // F8: 지금까지 읽은 것을 버리고 처음부터 다시 읽는다
+                if (again) { again = false; held.Clear(); goal = null; last = whole ? "whole" : ""; if (whole) scene = new Scene(reader); Clear(); }
+                if (!whole && !on) { held.Clear(); goal = null; Thread.Sleep(80); continue; }
                 using (var b = Frame())
                 {
                     if (b == null) { Thread.Sleep(100); continue; }
-                    Func<RectangleF, Bitmap> cut = f => b.Clone(Rectangle.Intersect(Rectangle.Round(f), new Rectangle(0, 0, b.Width, b.Height)), b.PixelFormat);
-                    found = reader.Subtitles(win.Size, cut, out w); ob = reader.Objective(win.Size, cut); if (found.Count > 0) wide = w;
+                    // 자막은 화면 번역과 따로, 동시에 읽는다. 둘 다 켜져 있으면 둘 다 제 속도로 나온다
+                    if (subs != null && (!whole || subs.IsCompleted))
+                    {
+                        var got = subs.Result; subs = null; var now = DateTime.UtcNow; if (got.Item1.Count > 0) wide = got.Item2;
+                        // 한 번 못 읽었다고 깜빡이지 않게 잠시 붙들어 둔다
+                        held.RemoveAll(h => (now - h.Item2).TotalMilliseconds > 900 || got.Item1.Any(f => f.En == h.Item1.En || f.Box.IntersectsWith(h.Item1.Box))); held.AddRange(got.Item1.Select(f => Tuple.Create(f, now)));
+                        if (got.Item3 != null) goal = Tuple.Create(got.Item3, now); else if (goal != null && (now - goal.Item2).TotalMilliseconds > 500) goal = null;
+                        // 제목 화면이 뜨면 바로 단축키를 알려 주고, 지나가면 바로 치운다. 한 번 지나간 뒤에는 다시 찾지 않는다
+                        if (!nudged)
+                        {
+                            if (reader.Title(b)) { seen = now; BeginInvoke(new Action(() => { if (keys) State(0, 1200); })); }
+                            else if (seen != DateTime.MinValue && (now - seen).TotalSeconds > 5 || (got.Item1.Count > 0 && !got.Item2) || got.Item3 != null) nudged = true;
+                        }
+                    }
+                    if (!on) { held.Clear(); goal = null; }
+                    if (subs == null && on)
+                    {
+                        var copy = b.Clone(new Rectangle(0, 0, b.Width, b.Height), b.PixelFormat); var size = win.Size;
+                        subs = System.Threading.Tasks.Task.Factory.StartNew(() =>
+                        {
+                            using (copy) { Func<RectangleF, Bitmap> cut = f => copy.Clone(Rectangle.Intersect(Rectangle.Round(f), new Rectangle(0, 0, copy.Width, copy.Height)), copy.PixelFormat); bool w; var found = reader.Subtitles(size, cut, out w); return Tuple.Create(found, w, reader.Objective(size, cut)); }
+                        });
+                    }
+                    var show = held.Select(h => h.Item1).OrderBy(x => x.Box.Y).ToList(); var go = goal == null ? null : goal.Item1;
+                    string sig = string.Join("|", show.Select(x => x.Speaker + x.Text + (int)(x.Box.Y / 12) + "," + (int)(x.Box.X / 12))) + "#" + (go == null ? "" : go.Text);
+                    if (whole)
+                    {
+                        var sc = scene; var busy = show.Select(x => x.Box).ToList(); if (go != null) busy.Add(go.Box);
+                        if ((sc.Step(b, false) | sig != last) && whole) { last = sig; Show(g => { sc.Draw(g, b, busy); Paint2.Subtitles(g, win.Size, show, go, scale, wide); }); }
+                    }
+                    else if (sig != last && !shot) { last = sig; Show(g => Paint2.Subtitles(g, win.Size, show, go, scale, wide)); }
                 }
-                // 한 번 못 읽었다고 깜빡이지 않게 잠시 붙들어 둔다
-                held.RemoveAll(h => (now - h.Item2).TotalMilliseconds > 900 || found.Any(f => f.En == h.Item1.En || f.Box.IntersectsWith(h.Item1.Box))); held.AddRange(found.Select(f => Tuple.Create(f, now)));
-                if (ob != null) goal = Tuple.Create(ob, now); else if (goal != null && (now - goal.Item2).TotalMilliseconds > 900) goal = null;
-                var show = held.Select(h => h.Item1).OrderBy(x => x.Box.Y).ToList(); var go = goal == null ? null : goal.Item1;
-                string sig = string.Join("|", show.Select(x => x.Speaker + x.Text + (int)(x.Box.Y / 12) + "," + (int)(x.Box.X / 12))) + "#" + (go == null ? "" : go.Text);
-                if (sig != last && !whole && !shot) { last = sig; Show(g => Paint2.Subtitles(g, win.Size, show, go, scale, wide)); }
-                Thread.Sleep(legacy ? 1200 : 150);
+                Thread.Sleep(legacy ? (whole ? 400 : 1200) : whole ? 60 : 120);
             }
             catch (Exception ex) { File.AppendAllText(Path.Combine(Program.Data, "error.log"), DateTime.Now + " " + ex + "\r\n"); Thread.Sleep(1000); }
         }
@@ -250,16 +362,7 @@ class Overlay : Form
             BeginInvoke(new Action<Bitmap>(Push), b.Clone());
         }
     }
-    void Push(Bitmap b)
-    {
-        using (b)
-        {
-            IntPtr s = GetDC(IntPtr.Zero), d = CreateCompatibleDC(s), h = b.GetHbitmap(Color.FromArgb(0)), o = SelectObject(d, h);
-            var at = board ?? win; var p = new PT { X = at.X, Y = at.Y }; var z = new PT { X = b.Width, Y = b.Height }; var q = new PT(); var bl = new BLEND { Alpha = 255, Format = 1 };
-            UpdateLayeredWindow(Handle, s, ref p, ref z, d, ref q, 0, ref bl, 2);
-            SelectObject(d, o); DeleteObject(h); DeleteDC(d); ReleaseDC(IntPtr.Zero, s);
-        }
-    }
+    void Push(Bitmap b) { using (b) Paste(b, (board ?? win).Location); }
     public static void DpiAware() { SetProcessDPIAware(); }
 }
 
@@ -273,7 +376,7 @@ static class Program
         string game = GameText.FindGame(), mod = GameText.FindMod();
         if (game == null) throw new Exception("버민타이드 2가 설치된 폴더를 찾지 못했습니다.");
         var en = GameText.English(game); var ko = mod == null ? new Dictionary<uint, string>() : GameText.Korean(mod);
-        log.AppendLine("게임 문장 " + en.Count + ", 창작마당 한글 " + ko.Count); GameText.Extra(Path.Combine(dir, "korean_extra.tsv"), ko, false); GameText.Extra(Path.Combine(dir, "korean_fix.tsv"), ko, true);
+        log.AppendLine("게임 문장 " + en.Count + ", 창작마당 한글 " + ko.Count); GameText.Extra(Path.Combine(dir, "korean_extra.tsv"), ko, false); GameText.Extra(Path.Combine(dir, "korean_fix.tsv"), ko, true); log.AppendLine("용어를 맞춘 문장 " + GameText.Terms(Path.Combine(dir, "korean_terms.tsv"), en, ko));
         var m = new Matcher(en, ko); log.AppendLine("한글 합계 " + ko.Count + ", 대조할 수 있는 문장 " + m.Count);
         if (mod == null) log.AppendLine("창작마당 한글패치(2430437198)가 없어 추가 번역만 씁니다.");
         return m;
@@ -303,13 +406,15 @@ static class Program
                     using (var src = new Bitmap(a[i])) using (var b = new Bitmap(src.Width, src.Height, PixelFormat.Format32bppArgb))
                     {
                         using (var g = Graphics.FromImage(b)) g.DrawImage(src, 0, 0, src.Width, src.Height); var w = System.Diagnostics.Stopwatch.StartNew(); List<Block> l; Block goal = null; bool wide = false; bool full = a.Contains("whole");
-                        if (full) l = r.Whole(b); else { Func<RectangleF, Bitmap> cut = f => b.Clone(Rectangle.Round(f), b.PixelFormat); l = r.Subtitles(b.Size, cut, out wide); goal = r.Objective(b.Size, cut); }
-                        if (a.Contains("raw")) foreach (var q in r.Read(b, new RectangleF(0, 0, b.Width, b.Height), 1.5f)) o.WriteLine("     [" + q.Text + "] " + Rectangle.Round(q.Box)); o.WriteLine("== " + Path.GetFileName(a[i]) + " " + w.ElapsedMilliseconds + "ms"); foreach (var x in l.Concat(goal == null ? new Block[0] : new[] { goal })) o.WriteLine("  {0:0.00} {1} | {2}{3}", x.Score, x.En.Replace("\n", "/"), x.Speaker == null ? "" : x.Speaker + ": ", x.Text.Replace("\n", "/"));
-                        using (var g = Graphics.FromImage(b)) if (full) Paint2.Whole(g, b.Size, l); else Paint2.Subtitles(g, b.Size, l, goal, 1, wide);
+                        var sc = new Scene(r); if (full) { for (int q = 0; q <= Reader.Passes; q++) { sc.Step(b, true); o.WriteLine("  " + q + "번 읽음: " + sc.Items.Count + "곳, " + w.ElapsedMilliseconds + "ms"); } l = sc.Items.Where(z => z.Show).Select(z => z.B).ToList(); } else { Func<RectangleF, Bitmap> cut = f => b.Clone(Rectangle.Round(f), b.PixelFormat); l = r.Subtitles(b.Size, cut, out wide); goal = r.Objective(b.Size, cut); }
+                        if (a.Contains("raw")) foreach (var q in r.Read(b, new RectangleF(0, 0, b.Width, b.Height), 1.5f)) o.WriteLine("     [" + q.Text + "] " + Rectangle.Round(q.Box)); o.WriteLine("== " + Path.GetFileName(a[i]) + " " + w.ElapsedMilliseconds + "ms"); if (a.Contains("raw")) foreach (var z in sc.Items) o.WriteLine("  @ " + z.B.RowText[0] + " " + Rectangle.Round(z.Tight) + " size " + z.Size + " px " + z.Px + " align " + z.Align); foreach (var x in l.Concat(goal == null ? new Block[0] : new[] { goal })) o.WriteLine("  {0:0.00} {1} | {2}{3}", x.Score, x.En.Replace("\n", "/"), x.Speaker == null ? "" : x.Speaker + ": ", x.Text.Replace("\n", "/"));
+                        using (var g = Graphics.FromImage(b)) if (full) using (var clean = (Bitmap)b.Clone()) sc.Draw(g, clean); else Paint2.Subtitles(g, b.Size, l, goal, 1, wide);
                         b.Save(a[i + 1], ImageFormat.Png);
                     }
                 return 0;
             }
+            if (a.Length > 1 && a[0] == "--title") { AttachConsole(-1); var o = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true }; var r = new Reader(Load(dir, log)); foreach (var f in a.Skip(1)) using (var b = new Bitmap(f)) { var w = System.Diagnostics.Stopwatch.StartNew(); bool t = r.Title(b); o.WriteLine(Path.GetFileName(f) + " " + (t ? "제목 화면" : "-") + " " + w.ElapsedMilliseconds + "ms" + r.TitleText); } return 0; }
+            if (a.Length == 3 && a[0] == "--tip") { using (var src = new Bitmap(a[1])) using (var b = new Bitmap(src)) { int y = 36; foreach (int k in new[] { 0, 8, 9, 10 }) using (var c = Paint2.Keys(b.Height, k == 9, k != 10, k)) using (var g = Graphics.FromImage(b)) { g.DrawImage(c, b.Width - c.Width - 36, y, c.Width, c.Height); y += c.Height + 12; } b.Save(a[2], ImageFormat.Png); } return 0; }
             if (a.Length == 3 && a[0] == "--capture")
             {
                 IntPtr h = IntPtr.Zero; foreach (var p in System.Diagnostics.Process.GetProcesses()) if (p.MainWindowTitle == a[1]) h = p.MainWindowHandle;

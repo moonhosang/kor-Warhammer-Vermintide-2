@@ -1,0 +1,35 @@
+# 고유 명칭은 뜻으로 풀지 않고 소리를 살린다. 영어 조건(정규식)	기존 한글	바꿀 한글
+.	갈고리쥐	훅랫
+.	가스쥐	가스랫
+.	검은쥐	블랙랫
+.	검은털	블랙퍼
+(?i)strangl	교살쥐	스트랭글러
+(?i)strangl	고살쥐	스트랭글러
+.	교살쥐	훅랫
+(?i)fire-?rat|flame-?rat	불꽃쥐	파이어랫
+(?i)fire-?rat|flame-?rat	화염쥐	파이어랫
+(?i)sneak	기습쥐	스닉랫
+(?i)sneak	은신쥐	스닉랫
+(?i)sack-?rat	자루쥐	자루랫
+(?i)shield-?rat	방패쥐	실드랫
+(?i)poison-?rat	독쥐	포이즌랫
+(?i)clanrat	클랜쥐	클랜랫
+(?i)gutter runner	암살쥐	거터 러너
+(?i)assassin	암살쥐	어쌔신
+\bAssassins?\b|(?i:\bthe assassins?\b|^assassins?\b|, assassin\b)	암살자	어쌔신
+(?i)rat-?m[ae]n|ratkin|ratfolk	쥐인간	랫맨
+(?i)savage	광전사	새비지
+(?i)warlord	군벌	워로드
+(?i)warg?or	워고르	워고어
+(?i)minotaur	미노타우르스	미노타우로스
+\bZealots?\b	광신도	질럿
+\bBounty Hunters?\b	현상금 사냥꾼	바운티 헌터
+\bMercenary\b	용병	머셔너리
+Grail Knight	성배 기사	그레일 나이트
+Sisters? of the Thorn	가시의 자매단	시스터 오브 더 쏜
+\bNecromancer	강령술사	네크로맨서
+\bHandmaidens?\b	시녀	핸드메이든
+(?i)gun-?rat	총 든 쥐	건랫
+(?i)gun-?rat	총든 쥐	건랫
+(?i)globe-?rat	독구슬 쥐	글로브랫
+(?i)globe-?rat	구슬-쥐	글로브랫
