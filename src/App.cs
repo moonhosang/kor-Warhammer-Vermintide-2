@@ -124,10 +124,15 @@ static class Paint2
     {
         float u = height / 1080f, px = 21 * u, line = 36 * u, pad = 16 * u, key = 54 * u, state = 78 * u; Color off = Color.FromArgb(150, 142, 130), lit = Color.FromArgb(150, 214, 96);
         var rows = new[] { new[] { "F9", "스킬 설명 볼 때", screen ? "ON" : "OFF" }, new[] { "F8", "잘 안 되면 다시 번역", pressed == 8 ? "실행" : "" }, new[] { "F10", "대사 자막", subs ? "ON" : "OFF" } }; int[] id = { 9, 8, 10 };
-        float w = pad * 2 + key + 190 * u + state, h = line * rows.Length + pad; var b = new Bitmap((int)w, (int)h, PixelFormat.Format32bppPArgb);
+        float w = pad * 2 + key + 190 * u + state, head = pressed == 0 ? 66 * u : 0, h = line * rows.Length + pad + head; var b = new Bitmap((int)w, (int)h, PixelFormat.Format32bppPArgb);
         using (var g = Graphics.FromImage(b))
         {
             Quality(g); Panel(g, new RectangleF(0, 0, w, h), 215, false);
+            if (head > 0)
+            {
+                Text(g, "한글패치 적용됨", px * 1.1f, new RectangleF(pad, pad * 0.6f, w, line), lit, false); Text(g, "대사 자막과 스킬 설명 보기용", px * 0.86f, new RectangleF(pad, pad * 0.6f + 29 * u, w, line), Ink, false);
+                using (var br = new SolidBrush(Color.FromArgb(120, Brass))) g.FillRectangle(br, pad, head + 2 * u, w - pad * 2, Math.Max(1, u)); g.TranslateTransform(0, head);
+            }
             for (int i = 0; i < rows.Length; i++)
             {
                 float y = pad / 2 + line * i, ty = y + (line - px * 1.25f) / 2; if (id[i] == pressed) using (var br = new SolidBrush(Color.FromArgb(70, Gold))) g.FillRectangle(br, 0, y, w, line);
@@ -364,7 +369,7 @@ class Overlay : Glass
 
     void Loop()
     {
-        var steady = new Steady(); var aims = new Steady(); var held = new List<Tuple<Block, DateTime>>(); Tuple<Block, DateTime> goal = null; System.Threading.Tasks.Task<Tuple<List<Block>, bool, Block, bool>> subs = null; bool nudged = false; DateTime seen = DateTime.MinValue; bool away = false; System.Threading.Tasks.Task<bool> tabs = null; DateTime looked = DateTime.MinValue, menu = DateTime.MinValue;
+        var steady = new Steady(); var aims = new Steady(); var held = new List<Tuple<Block, DateTime>>(); Tuple<Block, DateTime> goal = null; System.Threading.Tasks.Task<Tuple<List<Block>, bool, Block, bool>> subs = null; bool nudged = false; DateTime seen = DateTime.MinValue; bool away = false; System.Threading.Tasks.Task<bool> tabs = null; DateTime looked = DateTime.MinValue, menu = DateTime.MinValue, peeked = DateTime.MinValue;
         while (!quit)
         {
             try
@@ -387,6 +392,8 @@ class Overlay : Glass
                         looked = DateTime.UtcNow; var strip = b.Clone(Rectangle.Intersect(Reader.Tabs(b.Size), new Rectangle(0, 0, b.Width, b.Height)), b.PixelFormat);
                         tabs = System.Threading.Tasks.Task.Factory.StartNew(() => { using (strip) return reader.Menu(strip); });
                     }
+                    // 제목 화면은 그림으로 알아본다. 등장하자마자 단축키를 알려 주고, 불러오는 동안에도 그대로 두고, 지나가면 치운다
+                    if ((DateTime.UtcNow - peeked).TotalMilliseconds > 250) { peeked = DateTime.UtcNow; if (Reader.Cover(b) > 0.8) { seen = peeked; BeginInvoke(new Action(() => { if (keys) State(0, 900); })); } }
                     // 자막은 화면 번역과 따로, 동시에 읽는다. 둘 다 켜져 있으면 둘 다 제 속도로 나온다
                     if (subs != null && (!whole || subs.IsCompleted))
                     {
@@ -485,7 +492,7 @@ static class Program
                     }
                 return 0;
             }
-            if (a.Length > 1 && a[0] == "--title") { AttachConsole(-1); var o = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true }; var r = new Reader(Load(dir, log)); foreach (var f in a.Skip(1)) using (var b = new Bitmap(f)) { var q = System.Diagnostics.Stopwatch.StartNew(); using (var s = b.Clone(Reader.Tabs(b.Size), PixelFormat.Format32bppRgb)) o.Write(r.Menu(s) ? "[장비/탤런트 창] " : "[-] "); o.Write(q.ElapsedMilliseconds + "ms "); var w = System.Diagnostics.Stopwatch.StartNew(); bool t = r.Title(b); o.WriteLine(Path.GetFileName(f) + " " + (t ? "제목 화면" : "-") + " " + w.ElapsedMilliseconds + "ms" + r.TitleText); } return 0; }
+            if (a.Length > 1 && a[0] == "--title") { AttachConsole(-1); var o = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true }; var r = new Reader(Load(dir, log)); foreach (var f in a.Skip(1)) using (var b = new Bitmap(f)) { var q = System.Diagnostics.Stopwatch.StartNew(); using (var s = b.Clone(Reader.Tabs(b.Size), PixelFormat.Format32bppRgb)) o.Write(r.Menu(s) ? "[장비/탤런트 창] " : "[-] "); o.Write(q.ElapsedMilliseconds + "ms "); q.Restart(); o.Write("그림 " + Reader.Cover(b).ToString("0.00") + " " + q.ElapsedMilliseconds + "ms "); var w = System.Diagnostics.Stopwatch.StartNew(); bool t = r.Title(b); o.WriteLine(Path.GetFileName(f) + " " + (t ? "제목 화면" : "-") + " " + w.ElapsedMilliseconds + "ms" + r.TitleText); } return 0; }
             if (a.Length == 3 && a[0] == "--tip") { using (var src = new Bitmap(a[1])) using (var b = new Bitmap(src)) { int y = 36; foreach (int k in new[] { 0, 8, 9, 10 }) using (var c = Paint2.Keys(b.Height, k == 8 || k == 9, k != 10, k)) using (var g = Graphics.FromImage(b)) { g.DrawImage(c, b.Width - c.Width - 36, y, c.Width, c.Height); y += c.Height + 12; } foreach (bool k in new[] { false, true }) using (var c = Paint2.Hint(b.Height, k)) using (var g = Graphics.FromImage(b)) { var at = Paint2.HintAt(b.Size, c.Size); g.DrawImage(c, at.X, at.Y + (k ? 50 : 0), c.Width, c.Height); } b.Save(a[2], ImageFormat.Png); } return 0; }
             if (a.Length == 3 && a[0] == "--capture")
             {

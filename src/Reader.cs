@@ -256,6 +256,25 @@ class Reader
         }
         return res;
     }
+    // 제목 화면의 밝고 어두운 모양(가로 32칸, 세로 위 15칸의 밝기). 글자가 없는 불러오기 중에도, 어두워졌을 때도 알아본다
+    static readonly double[] cover = Convert.FromBase64String("fYGkf4SIj5KZlpmdo6elmKObmJ2ppYxzZGNdX1xYWV6CgKWzz83R0J+Zm5uapZybm5OXoKihi3hrY19kYFxcXpLP7eXy7/jt8e+ml5OdlpOJnqObmZuIfHNoaGppY2Jima3DqrGlprjJvqqPipGQk4iUoJKEh4GFhnJvamxtcWyjjJCVlJual52YlZSMjpCDh4efl4Z9e4KKfHdxd296faaSk6OWmZaYlpKXnJmWkHJcjpSUgn57gYN5cXaCgIaDnZKFoKKtmJaWlpifpZpqUlFQS32GgXqDjH9/gYSbpn98io2lq5qcnZ6hnYGVmGdXVldLgJ6blpiZiouYoMu6omZ+fId5i3yGkaOVaGxsXmBZSVGFkJCWlJiDhpapppSObGZqjmxscXF7g3OLbW1mUUtdV3OJcXGIbWxmcISFcHp0Znh/Z3B1cnRrbHNweWhWVUZVaoRlYmtpbV5gYWhmdoB1f4N8jIZuZGdsd3N2YlBXTlhod2Nec21xYmFnaWdtdXt9fIF/fHCAcH9+g4NiTVtQW31uZWGMe4dyb3BuaHFhXl5nbmxvb3hzcHuBg2RvaFdvjXBvbnN6d25sbGhnZlphaGVhXWBjZ2BeW2JiWF1aV1ZeXmBcXF9bXltVXlpY").Select(x => x - 128.0).ToArray();
+    public static double Cover(Bitmap b)
+    {
+        int w = Math.Min(b.Width, b.Height * 16 / 9), left = (b.Width - w) / 2; var v = new double[cover.Length];
+        var d = b.LockBits(new Rectangle(0, 0, b.Width, b.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
+        try
+        {
+            var row = new int[b.Width];
+            for (int j = 0; j < 15; j++) for (int k = 0; k < 8; k++)
+            {
+                System.Runtime.InteropServices.Marshal.Copy(IntPtr.Add(d.Scan0, d.Stride * (int)((j + (k + 0.5) / 8) * b.Height / 18)), row, 0, row.Length);
+                for (int i = 0; i < 32; i++) for (int q = 0; q < 8; q++) { int c = row[left + (int)((i + (q + 0.5) / 8) * w / 32)]; v[j * 32 + i] += 0.299 * (c >> 16 & 255) + 0.587 * (c >> 8 & 255) + 0.114 * (c & 255); }
+            }
+        }
+        finally { b.UnlockBits(d); }
+        double m = v.Average(), n = cover.Average(), x = 0, y = 0, z = 0; for (int i = 0; i < v.Length; i++) { double p = v[i] - m, q = cover[i] - n; x += p * q; y += p * p; z += q * q; }
+        return y < 64 * 64 * 1000 ? 0 : x / Math.Sqrt(y * z); // 거의 까만 화면은 따지지 않는다
+    }
     // "Press any button to continue"가 떠 있는 제목 화면인가. 이 글은 밝아졌다 어두워지므로 아래의 상표 문구도 함께 본다
     public string TitleText = "";
     public bool Title(Bitmap b)
