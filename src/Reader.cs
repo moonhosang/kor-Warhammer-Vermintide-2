@@ -264,6 +264,14 @@ class Reader
         string press = Matcher.Norm("Press any button to continue"), mark = Matcher.Norm("FATSHARK AB AND THE FATSHARK LOGO ARE TRADEMARKS OF FATSHARK AB");
         return l.Any(x => { string n = Matcher.Norm(x.Text); return (n.Length > 18 && Matcher.Distance(n, press, 8) <= 7) || (n.Length > 40 && Matcher.Distance(n.Substring(0, Math.Min(n.Length, mark.Length)), mark, 20) <= 16); });
     }
+    // 장비와 탤런트 창인가. 맨 위에 나란히 있는 탭 이름이 둘 넘게 읽히면 그 창이다
+    static readonly string[] tabs = new[] { "EQUIPMENT", "TALENTS", "CRAFTING", "COSMETICS", "PACTSWORN" }.Select(Matcher.Norm).ToArray();
+    public static Rectangle Tabs(Size s) { return new Rectangle((int)(s.Width / 2 - s.Height * 0.62f), 0, (int)(s.Height * 0.90f), (int)(s.Height * 0.055f)); }
+    public bool Menu(Bitmap strip)
+    {
+        var words = Read(strip, new RectangleF(0, 0, strip.Width, strip.Height), Math.Max(1f, 90f / strip.Height)).SelectMany(l => l.Words.Select(w => Matcher.Norm(w.Key)).Concat(new[] { Matcher.Norm(l.Text) })).ToList();
+        return tabs.Count(t => words.Any(w => w.Contains(t) || (Math.Abs(w.Length - t.Length) <= 2 && Matcher.Distance(w, t, 3) <= 2))) >= 2;
+    }
     // 인식기는 줄 수만큼 시간이 걸린다. 줄 사이 빈 곳에서 가로로 나눠 한꺼번에 읽는다
     public List<Line> Split(Bitmap b, Rectangle a, float zoom, bool local)
     {
