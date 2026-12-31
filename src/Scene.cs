@@ -55,12 +55,12 @@ class Ink
             foreach (var q in runs.ToList()) { int lo = Math.Max(q[0], r.Y - a.Y), hi = Math.Min(q[1], r.Bottom - 1 - a.Y); while (lo < hi && rowsum[lo] < 2) lo++; if (hi - lo > 4 && (lo > q[0] || hi < q[1])) runs.Add(new[] { lo, hi, rowsum.Skip(lo).Take(hi - lo + 1).Sum() }); }
             if (runs.Count > 1)
             {
-                double want = Math.Max(6, r.Width / (letters * 0.62)); int top = runs.Max(q => q[2]); // 높이, 폭, OCR 상자와 겹친 정도를 함께 본다
+                double want = Math.Max(6, r.Width / (letters * 0.62)); int top = runs.Max(q => q[2]); // 글자 수에 어울리는 높이, 폭, OCR 상자의 높이, 겹친 정도를 함께 본다
                 Func<int[], double> cost = q =>
                 {
                     int lo = 9999, hi = -1; for (int y = q[0]; y <= q[1]; y++) for (int x = 0; x < aw; x++) if (ink[y * aw + x]) { lo = Math.Min(lo, x); hi = Math.Max(hi, x); }
                     double over = Math.Min(q[1] + a.Y, r.Bottom) - Math.Max(q[0] + a.Y, r.Y) + 1;
-                    return Math.Abs(Math.Log((q[1] - q[0] + 1) / want)) + 1.5 * Math.Abs(Math.Log(Math.Max(1.0, hi - lo) / r.Width)) + (over < 0.4 * (q[1] - q[0] + 1) ? 1 : 0);
+                    return Math.Abs(Math.Log((q[1] - q[0] + 1) / want)) + 1.5 * Math.Abs(Math.Log(Math.Max(1.0, hi - lo) / r.Width)) + 0.8 * Math.Abs(Math.Log((q[1] - q[0] + 1.0) / r.Height)) + (over < 0.4 * (q[1] - q[0] + 1) ? 1 : 0);
                 };
                 var pick = runs.Where(q => q[2] >= top * 0.12).OrderBy(cost).First();
                 x0 = 9999; x1 = -1;
@@ -330,7 +330,7 @@ class Scene
     // skip: 자막이 맡은 자리. 같은 글을 두 번 쓰지 않는다
     public void Draw(Graphics g, Bitmap b, List<RectangleF> skip = null)
     {
-        var p = new Pixels(b); float u = b.Height / 1080f; Paint2.Quality(g); var texts = new List<Action>();
+        var p = new Pixels(b); float u = Reader.Base(b.Size) / 1080f; Paint2.Quality(g); var texts = new List<Action>();
         // 영어를 지울 바탕은 글마다 따로 만들 수 있으므로 여러 코어에서 만든다. 그리는 순서는 그대로다
         var seen = Items.Where(x => x.Show && (skip == null || !skip.Any(r => r.IntersectsWith(x.Tight)))).ToList(); var made = new List<Ink>[seen.Count];
         Parallel.For(0, seen.Count, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Math.Min(6, Environment.ProcessorCount / 2)) }, n => made[n] = seen[n].B.Rows.Select(r => Ink.Of(p, r, 0, true)).Where(k => k != null).ToList());

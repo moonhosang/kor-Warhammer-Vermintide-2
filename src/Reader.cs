@@ -70,6 +70,11 @@ class Reader
                 }
             }
         }
+        // 줄 끝에 붙은 구분선이나 테두리는 글자가 아니다. 남겨 두면 줄이 실제보다 커진다
+        foreach (var l in res) while (l.Words.Count > 1 && Regex.IsMatch(l.Words[l.Words.Count - 1].Key, @"^[|\\/`§=~^_\[\]{}<>•·*¦]+$"))
+        {
+            l.Words.RemoveAt(l.Words.Count - 1); l.Text = string.Join(" ", l.Words.Select(q => q.Key)); l.Box = l.Words.Select(q => q.Value).Aggregate(RectangleF.Union);
+        }
         return res.OrderBy(l => l.Box.Y).ToList();
     }
 
@@ -174,7 +179,7 @@ class Reader
         return res;
     }
 
-    List<Block> Speeches(List<Line> lines) { var t = Translate(lines, true, 6); t.RemoveAll(x => x.Speaker == null || !(Sentence(x.En) || Matcher.Norm(x.En).Length >= 12)); return t; }
+    List<Block> Speeches(List<Line> lines) { var t = Translate(lines, true, 6); t.RemoveAll(x => x.Speaker == null || !(Sentence(x.En) || x.Speaker != "" && Matcher.Norm(x.En).Length >= 12)); return t; }
 
     // 줄이 "이름:"이나 등장인물 이름으로 시작하면 {이름, 이름의 오른쪽 끝}
     static KeyValuePair<string, float>? Who(Line l)
@@ -204,7 +209,14 @@ class Reader
     public static RectangleF SubtitleArea(Size s) { return Center(s, 0.50f, 0.70f, 0.895f); }
     public static RectangleF CinematicArea(Size s) { return Center(s, 0.94f, 0.80f, 0.935f); }
     public static RectangleF ObjectiveArea(Size s) { return Center(s, 0.36f, 0.025f, 0.075f); }
-    static RectangleF Center(Size s, float w, float top, float bottom) { float x = s.Height * 16f / 9 * w; return new RectangleF((s.Width - x) / 2, s.Height * top, x, s.Height * (bottom - top)); }
+    // 게임은 화면 안에 들어가는 16:9 크기에 맞춰 글자를 그린다. 그 16:9의 높이. 와이드에서는 화면 높이와 같고, 16:10이나 5:4에서는 더 작다
+    public static int Base(Size s) { return Math.Min(s.Height, (int)Math.Round(s.Width * 9 / 16.0)); }
+    // 위아래가 남는 화면에서는 내용이 가운데에 오는지 끝에 붙는지에 따라 자리가 달라지므로 둘 다 들어가게 넓힌다
+    static RectangleF Center(Size s, float w, float top, float bottom)
+    {
+        float h = Base(s), x = h * 16f / 9 * w, slack = s.Height - h, a = h * top, b = h * bottom; if (top < 0.4f) b += slack / 2; else { a += slack / 2; b += slack; }
+        return new RectangleF((s.Width - x) / 2, a, x, b - a);
+    }
 
     // 자막 자리를 읽고, 비어 있으면 영상 자막이 나오는 넓은 자리를 읽는다. grab은 화면의 한 부분을 떠 온다.
     public List<Block> Subtitles(Size s, Func<RectangleF, Bitmap> grab, out bool wide)
@@ -213,7 +225,7 @@ class Reader
         // 대사 자막에는 늘 "이름:"이 붙는다. 이름이 없으면 그 자리에 뜬 메뉴나 목록의 글자다
         using (var b = grab(SubtitleArea(s)))
         {
-            float z = Math.Max(1f, 1620f / s.Height); var all = new RectangleF(0, 0, b.Width, b.Height); var plain = Join(Read(b, all, z));
+            float z = Math.Max(1f, 1620f / Base(s)); var all = new RectangleF(0, 0, b.Width, b.Height); var plain = Join(Read(b, all, z));
             l = Speeches(Named(Join(Read(b, all, z, false, true)), plain)); // 대사는 흰색, 이름은 인물마다 다른 색이다. 따로 읽어 합친다
             foreach (var x in Speeches(plain)) if (!l.Any(y => y.Box.IntersectsWith(x.Box))) l.Add(x);
             // 한쪽 읽기에서 놓친 낱말도 덮이도록 같은 줄의 폭을 합친다
@@ -226,15 +238,67 @@ class Reader
             if (l.Count < plain.Count(x => Who(x) != null)) foreach (var x in Speeches(Named(Join(Read(b, all, z * 1.4f, true)), plain))) if (!l.Any(y => y.Box.IntersectsWith(x.Box))) l.Add(x);
         }
         l.ForEach(x => Move(x, SubtitleArea(s).Location)); if (l.Count > 0) return l;
-        using (var b = grab(CinematicArea(s))) l = Translate(Join(Read(b, new RectangleF(0, 0, b.Width, b.Height), Math.Max(1f, 1620f / s.Height))), true, 4);
+        using (var b = grab(CinematicArea(s))) l = Translate(Join(Read(b, new RectangleF(0, 0, b.Width, b.Height), Math.Max(1f, 1620f / Base(s)))), true, 4);
         l.ForEach(x => Move(x, CinematicArea(s).Location)); l.RemoveAll(x => Matcher.Norm(x.En).Length < 18 || !Sentence(x.En) || Regex.IsMatch(x.En, "©|trademark|copyright|rights reserved", RegexOptions.IgnoreCase) || !Centered(x.Box, s)); wide = l.Count > 0; return l;
+    }
+    // 임무를 불러오는 화면인가. 위아래에 까만 띠가 있고 가운데에 그림이 있으면 1, 맵에 들어가 풍경을 훑는 장면(띠가 더 얇다)이면 2, 온통 까만 사이 화면이면 3
+    public static int Loading(Bitmap b)
+    {
+        float h = Base(b.Size), top = (b.Height - h) / 2, w = h * 16 / 9, left = (b.Width - w) / 2; int mid = 0;
+        Func<float, bool> dark = y => { for (int i = 1; i < 48; i++) { var c = b.GetPixel((int)(left + w * i / 48), Math.Max(0, Math.Min(b.Height - 1, (int)y))); if (Math.Max(c.R, Math.Max(c.G, c.B)) > 14) return false; } return true; };
+        // 풍경 장면의 띠는 비율이 달라도 화면 맨 위와 맨 아래에 붙고, 불러오기 그림은 가운데 16:9 자리에 놓인다
+        bool bar = dark(top + h * 0.082f) && dark(top + h * 0.092f) && dark(top + h * 0.965f) && dark(top + h * 0.985f), thin = new[] { 0.012f, 0.035f, 0.058f }.All(y => dark(h * y) && dark(b.Height - h * y));
+        if (!bar && !thin) return 0; for (int i = 1; i < 48; i++) { var q = b.GetPixel((int)(left + w * i / 48), (int)(top + h * 0.35f)); mid += Math.Max(q.R, Math.Max(q.G, q.B)); }
+        return mid <= 47 * 8 ? 3 : bar ? 1 : 2;
+    }
+    static RectangleF Middle(Size s, float w, float a, float b) { float h = Base(s), top = (s.Height - h) / 2, x = h * 16 / 9 * w; return new RectangleF((s.Width - x) / 2, top + h * a, x, h * (b - a)); }
+    // 가는 흰 획만 남긴다. 성벽이나 눈 덮인 산처럼 밝고 복잡한 배경에서도 글자가 드러난다. 획보다 굵은 밝은 곳은 깎았다 되돌려서 뺀다
+    static Bitmap Thin(Bitmap src, bool only)
+    {
+        int w = src.Width, h = src.Height; const int R = 3; var b = new Bitmap(w, h, PixelFormat.Format32bppRgb); var p = new int[w * h]; var v = new byte[w * h];
+        var d = src.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb); System.Runtime.InteropServices.Marshal.Copy(d.Scan0, p, 0, p.Length); src.UnlockBits(d);
+        for (int i = 0; i < p.Length; i++) v[i] = (byte)Math.Min(p[i] & 255, Math.Min(p[i] >> 8 & 255, p[i] >> 16 & 255));
+        var low = Edge(v, w, h, R, false); var open = Edge(low, w, h, R, true);
+        for (int i = 0; i < p.Length; i++) { int t = v[i] - open[i]; if (v[i] > (only ? 185 : 150)) t = Math.Min(255, t * 2); else if (only) t = 0; p[i] = t << 16 | t << 8 | t; }
+        d = b.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb); System.Runtime.InteropServices.Marshal.Copy(p, 0, d.Scan0, p.Length); b.UnlockBits(d); return b;
+    }
+    static byte[] Edge(byte[] v, int w, int h, int r, bool max)
+    {
+        var t = new byte[v.Length]; var o = new byte[v.Length];
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { byte m = v[y * w + x]; for (int q = Math.Max(0, x - r); q <= Math.Min(w - 1, x + r); q++) { byte c = v[y * w + q]; if (max ? c > m : c < m) m = c; } t[y * w + x] = m; }
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { byte m = t[y * w + x]; for (int q = Math.Max(0, y - r); q <= Math.Min(h - 1, y + r); q++) { byte c = t[q * w + x]; if (max ? c > m : c < m) m = c; } o[y * w + x] = m; }
+        return o;
+    }
+    // 불러오기 화면에서 위로 흘러가는 임무 설명. 몇 줄만 보여도 글 전체를 돌려준다. 앞서 읽은 줄도 모아서 함께 본다
+    readonly Queue<List<string>> scraps = new Queue<List<string>>(); public void Forget() { lock (scraps) scraps.Clear(); }
+    public Block Story(Size s, Func<RectangleF, Bitmap> grab)
+    {
+        var a = Middle(s, 0.56f, 0.475f, 0.705f); float k1 = 1080f / Base(s);
+        using (var raw = grab(a)) using (var b = new Bitmap((int)(raw.Width * k1), (int)(raw.Height * k1), PixelFormat.Format32bppRgb))
+        {
+            using (var g = Graphics.FromImage(b)) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(raw, new Rectangle(0, 0, b.Width, b.Height)); } var all = new RectangleF(0, 0, b.Width, b.Height); var here = new List<string>();
+            for (int k = 0; k < 4; k++)
+            {
+                List<Line> l; if (k < 2) l = Read(b, all, 1.2f, k == 0, k == 0); else using (var t = Thin(b, k == 2)) l = Read(t, all, 1.6f);
+                var now = l.Select(x => x.Text).Concat(Join(l).Select(x => x.Text)).Distinct().ToList(); var h = m.Part(now); here.AddRange(now); if (h == null) lock (scraps) h = m.Part(here.Concat(scraps.SelectMany(x => x)).Distinct());
+                if (h != null) return new Block { Text = h.Ko, En = h.En, Score = h.Score };
+            }
+            lock (scraps) { scraps.Enqueue(here); if (scraps.Count > 8) scraps.Dequeue(); }
+        }
+        return null;
+    }
+    // 그 화면 맨 아래의 도움말 한 줄
+    public Block Advice(Size s, Func<RectangleF, Bitmap> grab)
+    {
+        var a = Middle(s, 0.94f, 0.905f, 0.955f); Block o; using (var b = grab(a)) o = Translate(Join(Read(b, new RectangleF(0, 0, b.Width, b.Height), Math.Max(1f, 1620f / Base(s)))), false, 2).OrderByDescending(x => x.Score).FirstOrDefault();
+        if (o == null || Matcher.Norm(o.En).Length < 18) return null; Move(o, a.Location); return Centered(o.Box, s) ? o : null;
     }
     static void Move(Block b, PointF d) { b.Box.Offset(d); b.Rows = b.Rows.Select(r => { r.Offset(d); return r; }).ToList(); }
     static bool Sentence(string en) { return Regex.IsMatch(en.TrimEnd(), "[.!?…,\\-—)\"'”’]$"); }
-    static bool Centered(RectangleF b, Size s) { return Math.Abs(b.X + b.Width / 2 - s.Width / 2f) < s.Height * 0.03f; }
+    static bool Centered(RectangleF b, Size s) { return Math.Abs(b.X + b.Width / 2 - s.Width / 2f) < Base(s) * 0.03f; }
     public Block Objective(Size s, Func<RectangleF, Bitmap> grab)
     {
-        Block o; using (var b = grab(ObjectiveArea(s))) o = Translate(Read(b, new RectangleF(0, 0, b.Width, b.Height), Math.Max(1f, 1620f / s.Height)), false, 2).OrderByDescending(x => x.Score).FirstOrDefault();
+        Block o; using (var b = grab(ObjectiveArea(s))) o = Translate(Read(b, new RectangleF(0, 0, b.Width, b.Height), Math.Max(1f, 1620f / Base(s))), false, 2).OrderByDescending(x => x.Score).FirstOrDefault();
         if (o != null) { o.Box.Offset(ObjectiveArea(s).Location); if (!Centered(o.Box, s)) o = null; } return o;
     }
     // 화면 전체를 한 번 읽는다. k마다 배율과 자르는 방법이 달라 서로 놓친 글자를 채운다.
@@ -260,20 +324,31 @@ class Reader
     static readonly double[] cover = Convert.FromBase64String("fYGkf4SIj5KZlpmdo6elmKObmJ2ppYxzZGNdX1xYWV6CgKWzz83R0J+Zm5uapZybm5OXoKihi3hrY19kYFxcXpLP7eXy7/jt8e+ml5OdlpOJnqObmZuIfHNoaGppY2Jima3DqrGlprjJvqqPipGQk4iUoJKEh4GFhnJvamxtcWyjjJCVlJual52YlZSMjpCDh4efl4Z9e4KKfHdxd296faaSk6OWmZaYlpKXnJmWkHJcjpSUgn57gYN5cXaCgIaDnZKFoKKtmJaWlpifpZpqUlFQS32GgXqDjH9/gYSbpn98io2lq5qcnZ6hnYGVmGdXVldLgJ6blpiZiouYoMu6omZ+fId5i3yGkaOVaGxsXmBZSVGFkJCWlJiDhpapppSObGZqjmxscXF7g3OLbW1mUUtdV3OJcXGIbWxmcISFcHp0Znh/Z3B1cnRrbHNweWhWVUZVaoRlYmtpbV5gYWhmdoB1f4N8jIZuZGdsd3N2YlBXTlhod2Nec21xYmFnaWdtdXt9fIF/fHCAcH9+g4NiTVtQW31uZWGMe4dyb3BuaHFhXl5nbmxvb3hzcHuBg2RvaFdvjXBvbnN6d25sbGhnZlphaGVhXWBjZ2BeW2JiWF1aV1ZeXmBcXF9bXltVXlpY").Select(x => x - 128.0).ToArray();
     public static double Cover(Bitmap b)
     {
-        int w = Math.Min(b.Width, b.Height * 16 / 9), left = (b.Width - w) / 2; var v = new double[cover.Length];
+        // 비율이 다른 화면에서는 그림이 잘려서 꽉 차거나, 남는 곳을 비우고 통째로 보인다. 둘 다 재 본다
+        float a = Math.Max(b.Width / 32f, b.Height / 18f), c = Math.Min(b.Width / 32f, b.Height / 18f); double full = Cover(b, a); return a / c < 1.02f || full > 0.8 ? full : Math.Max(full, Cover(b, c));
+    }
+    static double Cover(Bitmap b, float cell)
+    {
+        float left = (b.Width - cell * 32) / 2, up = (b.Height - cell * 18) / 2; var v = new List<double>(); var t = new List<double>();
         var d = b.LockBits(new Rectangle(0, 0, b.Width, b.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
         try
         {
-            var row = new int[b.Width];
-            for (int j = 0; j < 15; j++) for (int k = 0; k < 8; k++)
+            var sum = new double[32]; var row = new int[b.Width];
+            for (int j = 0; j < 15; j++)
             {
-                System.Runtime.InteropServices.Marshal.Copy(IntPtr.Add(d.Scan0, d.Stride * (int)((j + (k + 0.5) / 8) * b.Height / 18)), row, 0, row.Length);
-                for (int i = 0; i < 32; i++) for (int q = 0; q < 8; q++) { int c = row[left + (int)((i + (q + 0.5) / 8) * w / 32)]; v[j * 32 + i] += 0.299 * (c >> 16 & 255) + 0.587 * (c >> 8 & 255) + 0.114 * (c & 255); }
+                if (up + j * cell < -1 || up + (j + 1) * cell > b.Height + 1) continue; Array.Clear(sum, 0, 32);
+                for (int k = 0; k < 8; k++)
+                {
+                    int y = Math.Max(0, Math.Min(b.Height - 1, (int)(up + (j + (k + 0.5f) / 8) * cell))); System.Runtime.InteropServices.Marshal.Copy(IntPtr.Add(d.Scan0, d.Stride * y), row, 0, row.Length);
+                    for (int i = 0; i < 32; i++) for (int q = 0; q < 8; q++) { int x = (int)(left + (i + (q + 0.5f) / 8) * cell); if (x < 0 || x >= b.Width) continue; int p = row[x]; sum[i] += 0.299 * (p >> 16 & 255) + 0.587 * (p >> 8 & 255) + 0.114 * (p & 255); }
+                }
+                for (int i = 0; i < 32; i++) if (left + i * cell > -1 && left + (i + 1) * cell < b.Width + 1) { v.Add(sum[i]); t.Add(cover[j * 32 + i]); }
             }
         }
         finally { b.UnlockBits(d); }
-        double m = v.Average(), n = cover.Average(), x = 0, y = 0, z = 0; for (int i = 0; i < v.Length; i++) { double p = v[i] - m, q = cover[i] - n; x += p * q; y += p * p; z += q * q; }
-        return y < 64 * 64 * 1000 ? 0 : x / Math.Sqrt(y * z); // 거의 까만 화면은 따지지 않는다
+        if (v.Count < 200) return 0;
+        double m = v.Average(), n = t.Average(), xy = 0, xx = 0, yy = 0; for (int i = 0; i < v.Count; i++) { double p = v[i] - m, q = t[i] - n; xy += p * q; xx += p * p; yy += q * q; }
+        return xx < 64 * 64 * 2 * v.Count ? 0 : xy / Math.Sqrt(xx * yy); // 거의 까만 화면은 따지지 않는다
     }
     // "Press any button to continue"가 떠 있는 제목 화면인가. 이 글은 밝아졌다 어두워지므로 아래의 상표 문구도 함께 본다
     public string TitleText = "";
@@ -285,10 +360,11 @@ class Reader
     }
     // 장비와 탤런트 창인가. 맨 위에 나란히 있는 탭 이름이 둘 넘게 읽히면 그 창이다
     static readonly string[] tabs = new[] { "EQUIPMENT", "TALENTS", "CRAFTING", "COSMETICS", "PACTSWORN" }.Select(Matcher.Norm).ToArray();
-    public static Rectangle Tabs(Size s) { return new Rectangle((int)(s.Width / 2 - s.Height * 0.62f), 0, (int)(s.Height * 0.90f), (int)(s.Height * 0.055f)); }
-    public bool Menu(Bitmap strip)
+    // 와이드에서는 탭이 왼쪽 끝에 붙는다. 왼쪽에 붙은 자리부터 가운데에 놓인 자리까지 읽는다
+    public static Rectangle Tabs(Size s) { int h = Base(s), left = (int)(h * 0.268f); return new Rectangle(left, 0, (int)(s.Width / 2 + h * 0.28f) - left, (int)(h * 0.055f) + (s.Height - h) / 2); }
+    public bool Menu(Bitmap strip, Size s)
     {
-        var words = Read(strip, new RectangleF(0, 0, strip.Width, strip.Height), Math.Max(1f, 90f / strip.Height)).SelectMany(l => l.Words.Select(w => Matcher.Norm(w.Key)).Concat(new[] { Matcher.Norm(l.Text) })).ToList();
+        var words = Read(strip, new RectangleF(0, 0, strip.Width, strip.Height), Math.Max(1f, 1636f / Base(s))).SelectMany(l => l.Words.Select(w => Matcher.Norm(w.Key)).Concat(new[] { Matcher.Norm(l.Text) })).ToList();
         return tabs.Count(t => words.Any(w => w.Contains(t) || (Math.Abs(w.Length - t.Length) <= 2 && Matcher.Distance(w, t, 3) <= 2))) >= 2;
     }
     // 인식기는 줄 수만큼 시간이 걸린다. 줄 사이 빈 곳에서 가로로 나눠 한꺼번에 읽는다
@@ -314,7 +390,7 @@ class Reader
     public const int Closer = 4;
     public List<Block> Near(Bitmap b, Rectangle a, int k)
     {
-        float z = 1080f / b.Height * new[] { 2.2f, 2.8f, 1.6f, 2.4f }[k]; var lines = Split(b, a, z, k == 3); int max = 24;
+        float z = 1080f / Base(b.Size) * new[] { 2.2f, 2.8f, 1.6f, 2.4f }[k]; var lines = Split(b, a, z, k == 3); int max = 24;
         lines.RemoveAll(l => l.Text.Count(c => c < 128 && char.IsLetter(c)) < 3 || (a.X > 0 && l.Box.X < a.X + 3) || (a.Right < b.Width && l.Box.Right > a.Right - 3)); var res = new List<Block>();
         foreach (var x in Translate(lines, false, max).Concat(Names(lines))) if (Sure(x) && !res.Any(r => r.En == x.En && r.Box.IntersectsWith(x.Box))) res.Add(x);
         return res;
@@ -326,5 +402,5 @@ class Reader
             .Where(x => !string.IsNullOrEmpty(x.Speaker) && Matcher.Norm(x.En).Length > 5).Select(x => { x.Text = x.Speaker + ": " + x.Text; x.Speaker = null; return x; });
     }
     // 짧은 낱말은 거의 똑같을 때만 믿는다
-    static bool Sure(Block x) { if (x.Text.IndexOf('…') >= 0 && x.En.IndexOf('%') >= 0) return false; int n = Matcher.Norm(x.En).Length; return x.Score >= (n < 9 ? 0.88 : n < 16 ? 0.83 : 0.76); }
+    static bool Sure(Block x) { if (x.Text.IndexOf('…') >= 0 && x.En.IndexOf('%') >= 0) return false; int n = Matcher.Norm(x.En).Length; if (n < 5 && x.En.Length > 0 && char.IsLower(x.En[0])) return false; /* and, of 같은 토막 */ return x.Score >= (n < 9 ? 0.88 : n < 16 ? 0.83 : 0.76); }
 }

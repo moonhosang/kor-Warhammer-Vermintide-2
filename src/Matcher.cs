@@ -13,7 +13,7 @@ class Matcher
     readonly Dictionary<string, int> exact = new Dictionary<string, int>();
     readonly Dictionary<int, List<int>> grams = new Dictionary<int, List<int>>();
     readonly System.Threading.ThreadLocal<int[]> counts; readonly List<List<string[]>> same = new List<List<string[]>>(); // 영어가 같은 문장들: {원문, 한글, 횟수}
-    static readonly Regex Slot = new Regex(@"%[\d.]*[sdfi](?:%%)?|\d+(?:\.\d+)?"), Num = new Regex(@"\d+(?:[.,]\d+)?"), Tag = new Regex(@"\{#[^}]*\}"), Key = new Regex(@"\$[^;\s]*;");
+    static readonly Regex Slot = new Regex(@"%[\d.]*[sdfi](?:%%)?|\d+(?:\.\d+)?"), Num = new Regex(@"\d+(?:[.,]\d+)?"), Tag = new Regex(@"\{#[^}]*\}"), Key = new Regex(@"\$[^;\s]*;\w*:?");
     public int Count { get { return en.Count; } }
 
     public Matcher(Dictionary<uint, string> e, Dictionary<uint, string> k)
@@ -36,7 +36,7 @@ class Matcher
         counts = new System.Threading.ThreadLocal<int[]>(() => new int[en.Count]);
     }
 
-    static string Clean(string s) { return Key.Replace(Tag.Replace(s, ""), "[키]").Trim(); }
+    static string Clean(string s) { return Regex.Replace(Key.Replace(Tag.Replace(s, ""), "[키]").Replace("[[키]]", "[키]"), @"\[키\]\s*키", "지정한 키").Trim(); }
 
     // 용어 통일: 브레토니아의 "the Lady"를 기존 한글패치가 "여제"로 옮긴 것을 바로잡는다
     static string Fix(string e, string k)
@@ -154,8 +154,20 @@ class Matcher
             }
             foreach (int i in touched) count[i] = 0;
             // 닮은 문장(one-handed / two-handed)이 거의 같은 점수면 고르지 않는다
-            return bi >= 0 && best >= need && (best > 0.985 || best - second > 0.02) ? Make(bi, best, text) : null;
+            return bi >= 0 && best >= need && (best > 0.985 || best - second > (best < 0.9 && n.Length < 24 ? 0.08 : 0.02)) ? Make(bi, best, text) : null;
         }
+    }
+
+    // 긴 글의 일부만 보일 때(불러오기 화면에서 위로 흘러가는 임무 설명) 그 글 전체를 찾는다. 세 글자 조각이 가장 많이 담긴 긴 글이고, 다른 글과 뚜렷이 차이 나야 한다
+    public Hit Part(IEnumerable<string> lines)
+    {
+        var rows = lines.Select(Norm).Where(n => n.Length >= 8).Select(n => Grams("`" + n).ToList()).ToList(); if (rows.Count == 0) return null; var count = new Dictionary<int, int[]>();
+        for (int r = 0; r < rows.Count; r++) foreach (int g in rows[r]) { List<int> l; if (grams.TryGetValue(g, out l)) foreach (int i in l) if (key[i].Length >= 70) { int[] c; if (!count.TryGetValue(i, out c)) count[i] = c = new int[rows.Count]; c[r]++; } }
+        if (count.Count == 0) return null; var top = count.OrderByDescending(x => x.Value.Sum()).Take(8).ToList(); int id = top[0].Key;
+        // 깨져서 이 글과 거의 닮지 않은 줄은 빼고 잰다
+        var good = Enumerable.Range(0, rows.Count).Where(r => top[0].Value[r] >= 0.45 * rows[r].Count).ToList(); int all = good.Sum(r => rows[r].Count); if (all < 20) return null;
+        Func<int[], double> share = c => good.Sum(r => c[r]) / (double)all; double best = share(top[0].Value);
+        if (best < 0.6 || top.Any(x => ko[x.Key] != ko[id] && best - share(x.Value) < 0.15)) return null; return Make(id, best, en[id]);
     }
 
     static char Tail(string s) { s = s.TrimEnd(); return s.Length > 0 && ".!?…".IndexOf(s[s.Length - 1]) >= 0 ? s[s.Length - 1] : ' '; }
@@ -176,6 +188,8 @@ class Matcher
         }
         var v = fit.OrderByDescending(x => (x[0].IndexOf('%') < 0 || !Slot.Matches(x[0]).Cast<Match>().Any(m => m.Value[0] == '%') ? 8 : 0) + (got.Count > 0 && Regex.IsMatch(x[0], @"%[\d.]*[dfi]") ? 6 : 0) + (Tail(x[0]) == tail ? 4 : 0) + (x[1].EndsWith("*") ? 0 : 2) + Math.Min(9, int.Parse(x[2])) * 0.2).First();
         string k = Fill(v[0], v[1], seen); if (k == null) return null;
+        // 화면에 실제로 적힌 키가 하나 읽혔으면 그 키를 쓴다
+        if (v[0].IndexOf("[키]") >= 0) { var q = Regex.Matches(seen, @"\[([A-Z0-9]{1,5})\]"); if (q.Count == 1 && Regex.Matches(v[0], @"\[키\]").Count == 1) k = k.Replace("지정한 키", q[0].Value + " 키").Replace("[키]", q[0].Value); }
         // "Lobbies Found: 50"처럼 문장 뒤에 게임이 붙인 숫자는 모양이 온전할 때만 살린다
         bool risky = Slot.IsMatch(v[0]) && (v[0].IndexOf('%') >= 0 && Regex.IsMatch(v[0], @"%[\d.]*[sdfi]") || list.Select(x => string.Join(" ", Numbers(x[0]))).Distinct().Count() > 1);
         if (got.Count > 0 && Numbers(v[0]).Count == 0 && !Slot.IsMatch(v[0]) && Tail(v[0]) == ' ')
