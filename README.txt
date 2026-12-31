@@ -11,14 +11,16 @@
 
 [쓰는 법]
 1. Steam 창작마당의 "UNOFFICIAL Korean Patch"(2430437198)를 구독해 내려받습니다. 실행기에서 켤 필요는 없습니다.
-2. 이 압축을 다운로드 폴더에서 그대로 풉니다.
+2. 압축을 풀고 생긴 VT2_Korean_Overlay 폴더를 게임 폴더에 통째로 붙여 넣습니다.
+   게임 폴더 열기: Steam에서 버민타이드 2 > 속성 > 설치된 파일 > 로컬 파일 탐색
 3. 게임 설정: 언어 영어, 테두리 없는 전체 화면(Borderless), 자막 켜기.
 4. VT2KoreanOverlay.exe를 실행하고 게임을 합니다.
 
 [Steam에서 함께 켜기]
 1) VT2KoreanOverlay.exe를 오른쪽 단추로 눌러 "경로로 복사"를 고릅니다. (윈도우 10은 Shift를 누른 채)
 2) Steam에서 버민타이드 2 > 속성 > 일반 > 실행 옵션에 붙여 넣고, 한 칸 띄운 뒤 %command%를 적습니다.
-예: "C:\Users\user\Downloads\VT2_Korean_Overlay\VT2KoreanOverlay.exe" %command%
+게임이 Steam 기본 위치(C 드라이브)에 있으면 이 줄을 그대로 써도 됩니다.
+"C:\Program Files (x86)\Steam\steamapps\common\Warhammer Vermintide 2\VT2_Korean_Overlay\VT2KoreanOverlay.exe" %command%
 폴더를 옮기거나 지우려면 실행 옵션부터 지우세요. 그대로 두면 게임이 켜지지 않습니다.
 게임을 끄면 덧자막도 스스로 꺼집니다. Steam으로 켰으면 10초쯤 뒤, 직접 켰으면 5분 뒤입니다. 실행기가 떠 있는 동안은 세지 않습니다.
 
