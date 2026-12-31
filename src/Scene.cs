@@ -103,39 +103,63 @@ class Ink
 }
 
 class Item
-{
+{ public Bitmap Face; public string FaceKey; public Rectangle FaceAt; public Color FaceColor;
     public Block B; public float Size, Px; public int Align; public bool Sure; public Dictionary<int, string> Read = new Dictionary<int, string>(); public bool Show; public int How; public DateTime Seen; public int Age; public float[] Sig; public RectangleF Tight; // Align: -1 왼쪽, 0 가운데, 1 오른쪽
 }
 
 // 화면에서 방금 바뀌고 멈춘 곳을 찾는다. 툴팁은 뜬 뒤 가만히 있고, 움직이는 배경은 계속 바뀌므로 둘을 가릴 수 있다
 class Watch
 {
-    const int S = 16; int cw, ch; float[] last, read, busy; byte[] still; bool[] dirty;
+    const int S = 16; int cw, ch; float[] last, read, busy, barren; byte[] still; bool[] dirty;
     static float[] Cells(Pixels p, int cw, int ch)
     {
         var f = new float[cw * ch];
         Parallel.For(0, ch, cy => { for (int cx = 0; cx < cw; cx++) { int sum = 0, edge = 0; for (int y = cy * S + 1; y < cy * S + S; y += 3) { int q = -1; for (int x = cx * S; x < cx * S + S; x += 2) { int v = p.Light(x, y); sum += v; if (q >= 0) edge += Math.Abs(v - q); q = v; } } f[cy * cw + cx] = sum / 40f + edge / 35f; } });
         return f;
     }
-    // 새로 읽을 곳. 없으면 빈 사각형
-    public Rectangle Look(Pixels p)
+    // 글자처럼 또렷한 획이 가로로 이어진 곳만 남긴다. 연기나 불티는 바뀌어도 읽을 것이 없다. 이어진 칸 수를 함께 준다
+    public static Rectangle Words(Pixels p, Rectangle a, out int score)
     {
-        if (cw != p.W / S || ch != p.H / S) { cw = p.W / S; ch = p.H / S; last = read = Cells(p, cw, ch); still = new byte[cw * ch]; busy = new float[cw * ch]; dirty = new bool[cw * ch]; return Rectangle.Empty; }
+        score = 0; int l = int.MaxValue, t = int.MaxValue, r = -1, b = -1;
+        for (int y = a.Y / S * S; y + S <= Math.Min(p.H, a.Bottom); y += S)
+        {
+            int run = 0;
+            for (int x = a.X / S * S; ; x += S)
+            {
+                bool ink = false;
+                if (x + S <= Math.Min(p.W, a.Right)) { int jumps = 0; for (int v = y + 1; v < y + S; v += 3) for (int u = x; u + 2 < x + S; u += 2) if (Math.Abs(p.Light(u + 2, v) - p.Light(u, v)) > 30) jumps++; ink = jumps >= 4; }
+                if (ink) { run++; continue; }
+                if (run >= 3) { score += run; l = Math.Min(l, x - run * S); r = Math.Max(r, x); t = Math.Min(t, y); b = Math.Max(b, y + S); }
+                run = 0; if (x + S > Math.Min(p.W, a.Right)) break;
+            }
+        }
+        return score == 0 ? Rectangle.Empty : Rectangle.FromLTRB(l, t, r, b);
+    }
+    // 새로 읽을 곳들. 넓은 곳부터
+    public List<Rectangle> Look(Pixels p)
+    {
+        if (cw != p.W / S || ch != p.H / S) { cw = p.W / S; ch = p.H / S; last = read = Cells(p, cw, ch); still = new byte[cw * ch]; busy = new float[cw * ch]; barren = new float[cw * ch]; dirty = new bool[cw * ch]; return new List<Rectangle>(); }
         var now = Cells(p, cw, ch);
-        for (int i = 0; i < now.Length; i++) { still[i] = Math.Abs(now[i] - last[i]) < 2.5f ? (byte)Math.Min(200, still[i] + 1) : (byte)0; dirty[i] = still[i] >= 1 && busy[i] < 6 && Math.Abs(now[i] - read[i]) > 7; busy[i] *= 0.98f; }
+        for (int i = 0; i < now.Length; i++) { still[i] = Math.Abs(now[i] - last[i]) < 2.5f ? (byte)Math.Min(200, still[i] + 1) : (byte)0; dirty[i] = still[i] >= 1 && busy[i] < 6 && Math.Abs(now[i] - read[i]) > 7; busy[i] *= 0.98f; barren[i] *= 0.995f; }
         last = now;
-        // 두 칸 안쪽으로 이어진 덩어리 가운데 가장 큰 것
-        var seen = new bool[now.Length]; var best = Rectangle.Empty; int most = 0; var q = new Queue<int>();
+        // 두 칸 안쪽으로 이어진 덩어리들
+        var seen = new bool[now.Length]; var all = new List<KeyValuePair<int, Rectangle>>(); var q = new Queue<int>();
         for (int i = 0; i < now.Length; i++)
         {
             if (!dirty[i] || seen[i]) continue; int n = 0, l = cw, t = ch, r = 0, b = 0; seen[i] = true; q.Enqueue(i);
             while (q.Count > 0) { int c = q.Dequeue(), x = c % cw, y = c / cw; n++; l = Math.Min(l, x); r = Math.Max(r, x); t = Math.Min(t, y); b = Math.Max(b, y); for (int dy = -2; dy <= 2; dy++) for (int dx = -2; dx <= 2; dx++) { int nx = x + dx, ny = y + dy, k = ny * cw + nx; if (nx >= 0 && ny >= 0 && nx < cw && ny < ch && dirty[k] && !seen[k]) { seen[k] = true; q.Enqueue(k); } } }
-            if (n > most && r - l >= 5 && n >= 10) { most = n; best = Rectangle.FromLTRB(l * S, t * S, (r + 1) * S, (b + 1) * S); }
+            if (r - l >= 5 && n >= 10) all.Add(new KeyValuePair<int, Rectangle>(n, Rectangle.FromLTRB(l * S, t * S, (r + 1) * S, (b + 1) * S)));
         }
-        return best;
+        return all.OrderByDescending(x => x.Key).Select(x => x.Value).ToList();
     }
+    IEnumerable<int> In(Rectangle a) { if (read != null) for (int y = Math.Max(0, a.Y / S); y < Math.Min(ch, (a.Bottom + S - 1) / S); y++) for (int x = Math.Max(0, a.X / S); x < Math.Min(cw, (a.Right + S - 1) / S); x++) yield return y * cw + x; }
+    // 읽던 글이 사라졌거나 미처 읽지 못한 곳은 멈추는 대로 다시 읽는다
+    public void Forget(Rectangle a) { if (read == null) return; read = (float[])read.Clone(); foreach (int i in In(a)) { read[i] = -999; busy[i] = Math.Min(busy[i], 4); } }
+    // 움직이는 인물의 갑옷은 글자처럼 보인다. 거듭 읽어도 글이 없던 곳은 전체 읽기에만 맡긴다. 0이면 글이 있을 만한 곳, 1이면 없던 곳
+    public void Found(Rectangle a, bool text) { foreach (int i in In(a)) barren[i] = text ? 0 : Math.Min(3, barren[i] + 1); }
+    public float Barren(Rectangle a) { float sum = 0; int n = 0; foreach (int i in In(a)) { sum += Math.Max(0, Math.Min(1, barren[i] - 1)); n++; } return n == 0 ? 0 : sum / n; }
     // 이곳은 지금 모습으로 읽었다
-    public void Done(Rectangle a) { read = (float[])read.Clone(); for (int y = a.Y / S; y < Math.Min(ch, a.Bottom / S); y++) for (int x = a.X / S; x < Math.Min(cw, a.Right / S); x++) { int i = y * cw + x; if (Math.Abs(last[i] - read[i]) > 7) busy[i]++; read[i] = last[i]; } } // 자꾸 바뀌는 곳(불꽃 따위)은 한동안 보지 않는다
+    public void Done(Rectangle a, bool words) { read = (float[])read.Clone(); for (int y = a.Y / S; y < Math.Min(ch, a.Bottom / S); y++) for (int x = a.X / S; x < Math.Min(cw, a.Right / S); x++) { int i = y * cw + x; if (words && Math.Abs(last[i] - read[i]) > 7) busy[i]++; read[i] = last[i]; } } // 자꾸 바뀌는 곳(불꽃 따위)은 한동안 보지 않는다
 }
 
 class Scene
@@ -151,7 +175,7 @@ class Scene
         return old != (i.Show ? i.B.Text : null);
     }
 
-    readonly Reader reader; public List<Item> Items = new List<Item>(); int pass, idle; Task<List<Item>> work; Task<List<Item>[]> quick; Spot reading; readonly Watch watch = new Watch(); readonly List<Spot> spots = new List<Spot>(); class Spot { public Rectangle At; public int Pass; } DateTime next = DateTime.MinValue, drawn = DateTime.MinValue;
+    readonly Reader reader; public List<Item> Items = new List<Item>(); int pass, idle; Task<List<Item>> work; readonly List<KeyValuePair<Spot, Task<List<Item>[]>>> quick = new List<KeyValuePair<Spot, Task<List<Item>[]>>>(); readonly Watch watch = new Watch(); readonly List<Spot> spots = new List<Spot>(); class Spot { public Rectangle At; public int Pass, Score; } DateTime next = DateTime.MinValue, drawn = DateTime.MinValue;
     public Scene(Reader r) { reader = r; }
 
     static float[] Sign(Pixels p, Block b)
@@ -253,32 +277,41 @@ class Scene
     {
         var p = new Pixels(b); bool change = false;
         past.RemoveAll(i => (DateTime.UtcNow - i.Seen).TotalSeconds > 6);
-        var lost = Items.Where(i => Same(i.Sig, Sign(p, i.B)) < 0.72).ToList(); foreach (var i in lost) { Items.Remove(i); i.Seen = DateTime.UtcNow; past.Add(i); } if (lost.Count > 0) { change = true; idle = 0; next = DateTime.MinValue; }
+        var lost = Items.Where(i => Same(i.Sig, Sign(p, i.B)) < 0.72).ToList(); foreach (var i in lost) { watch.Forget(Rectangle.Round(i.Tight)); Items.Remove(i); i.Seen = DateTime.UtcNow; past.Add(i); } if (lost.Count > 0) { change = true; idle = 0; next = DateTime.MinValue; }
         // 툴팁처럼 갑자기 나타난 곳은 그곳만 크게, 방법을 바꿔 가며 바로 읽는다
-        if (quick != null && (wait || quick.IsCompleted))
+        foreach (var q in quick.Where(x => wait || x.Value.IsCompleted).ToList())
         {
-            var both = quick.Result; quick = null; if (both.All(x => x.Count == 0)) spots.Remove(reading); // 글이 없는 곳(불꽃 따위)은 다시 보지 않는다
+            var both = q.Value.Result; quick.Remove(q); bool none = both.All(x => x.Count == 0); watch.Found(q.Key.At, !none); if (none) spots.Remove(q.Key);
             foreach (var got in both) { got.RemoveAll(i => Same(i.Sig, Sign(p, i.B)) < 0.72); if (Merge(got)) change = true; }
         }
-        var fresh = watch.Look(p);
-        if (!fresh.IsEmpty)
+        foreach (var area in watch.Look(p))
         {
-            watch.Done(fresh); fresh.Inflate(32, 32); fresh = p.Clip(fresh);
-            // 화면이 통째로 바뀌었으면 전체 읽기에 맡기고, 일부만 바뀌었으면 그곳을 먼저 크게 읽는다. 새것에 덮인 곳은 버린다
-            if ((double)fresh.Width * fresh.Height > 0.4 * p.W * p.H) { spots.Clear(); idle = 0; next = DateTime.MinValue; }
-            else { spots.RemoveAll(o => { var c = Rectangle.Intersect(o.At, fresh); return (double)c.Width * c.Height > 0.6 * o.At.Width * o.At.Height; }); spots.Add(new Spot { At = fresh }); if (spots.Count > 4) spots.RemoveAt(0); }
+            // 화면이 통째로 바뀌었으면 전체 읽기에 맡기고, 일부만 바뀌었으면 그곳의 글자만 먼저 크게 읽는다. 새것에 덮인 곳은 버린다
+            int score; var fresh = Watch.Words(p, area, out score); watch.Done(area, score > 0); if (score == 0) continue; fresh.Inflate(32, 32); fresh = p.Clip(fresh);
+            if ((double)fresh.Width * fresh.Height > 0.4 * p.W * p.H) { spots.Clear(); idle = 0; next = DateTime.MinValue; break; }
+            if (watch.Barren(fresh) > 0.6f) continue;
+            // 툴팁은 서서히 나타나며 여러 띠로 나뉘어 잡힌다. 이웃한 띠는 합쳐 한 번에 읽는다
+            for (int n = spots.Count - 1; n >= 0; n--)
+            {
+                var o = spots[n]; if (quick.Any(q => q.Key == o)) continue; var c = Rectangle.Intersect(o.At, fresh); if (c.Width <= 0 || c.Height <= 0) continue; var u = Rectangle.Union(o.At, fresh);
+                bool under = (double)c.Width * c.Height > 0.6 * o.At.Width * o.At.Height, fit = u.Width * (double)u.Height < 1.35 * (o.At.Width * (double)o.At.Height + fresh.Width * (double)fresh.Height - c.Width * (double)c.Height) && u.Width * (double)u.Height < 0.3 * p.W * p.H;
+                if (fit && o.Pass == 0) { fresh = u; score = Math.Max(score, o.Score); spots.RemoveAt(n); } else if (under) spots.RemoveAt(n);
+            }
+            spots.Add(new Spot { At = fresh, Score = (int)(score * (1 - 0.95f * watch.Barren(fresh))) });
+            // 넘치면 글이 있을 가능성이 가장 낮은 것을 뺀다. 아직 한 번도 읽지 않은 것이면 나중에 다시 읽게 표시한다
+            if (spots.Count > 6) { var out1 = spots.Where(x => !quick.Any(q => q.Key == x)).OrderByDescending(x => x.Pass).ThenBy(x => x.Score).First(); spots.Remove(out1); if (out1.Pass == 0 && watch.Barren(out1.At) < 0.5f) watch.Forget(out1.At); }
         }
-        // 덜 읽은 곳부터, 같으면 새로 나타난 곳부터. 다른 곳이 바뀌어도 읽던 곳을 버리지 않는다
-        if (quick == null && spots.Count > 0)
+        // 덜 읽은 곳부터, 같으면 글이 많은 곳부터. 다른 곳이 바뀌어도 읽던 곳을 버리지 않는다
+        while (quick.Count < 2 && spots.Any(x => !quick.Any(q => q.Key == x)))
         {
             // 두 가지 방법으로 한꺼번에 읽어 숫자까지 바로 견준다
-            var o = spots.OrderBy(x => x.Pass).ThenByDescending(x => spots.IndexOf(x)).First(); reading = o; var part = o.At; int k = o.Pass; o.Pass += 2; if (o.Pass >= Reader.Closer) spots.Remove(o);
+            var o = spots.Where(x => !quick.Any(q => q.Key == x)).OrderByDescending(x => x.Score * (x.Pass == 0 ? 1 : 0.6)).First(); var part = o.At; int k = o.Pass; o.Pass += 2; if (o.Pass >= Reader.Closer) spots.Remove(o);
             var copy = new[] { b.Clone(new Rectangle(0, 0, b.Width, b.Height), b.PixelFormat), b.Clone(new Rectangle(0, 0, b.Width, b.Height), b.PixelFormat) };
-            quick = Task.Factory.StartNew(() => { var both = new List<Item>[2]; Parallel.For(0, 2, j => { using (copy[j]) both[j] = Study(new Pixels(copy[j]), reader.Near(copy[j], part, k + j), Reader.Passes + k + j); }); return both; });
+            quick.Add(new KeyValuePair<Spot, Task<List<Item>[]>>(o, Task.Factory.StartNew(() => { var both = new List<Item>[2]; Parallel.For(0, 2, j => { using (copy[j]) both[j] = Study(new Pixels(copy[j]), reader.Near(copy[j], part, k + j), Reader.Passes + k + j); }); return both; })));
         }
         if (work != null && (wait || work.IsCompleted))
         {
-            var got = work.Result; work = null; got.RemoveAll(i => Same(i.Sig, Sign(p, i.B)) < 0.72);
+            var got = work.Result; work = null; foreach (var i in got) watch.Found(Rectangle.Round(i.Tight), true); got.RemoveAll(i => Same(i.Sig, Sign(p, i.B)) < 0.72);
             if (Merge(got)) { change = true; idle = 0; } else idle++;
             // 새 글자가 더 나오지 않으면 천천히 읽는다
             next = DateTime.UtcNow.AddMilliseconds(idle < Reader.Passes ? 0 : 900);
@@ -298,11 +331,27 @@ class Scene
     public void Draw(Graphics g, Bitmap b, List<RectangleF> skip = null)
     {
         var p = new Pixels(b); float u = b.Height / 1080f; Paint2.Quality(g); var texts = new List<Action>();
-        foreach (var i in Items.Where(x => x.Show && (skip == null || !skip.Any(r => r.IntersectsWith(x.Tight)))))
+        // 영어를 지울 바탕은 글마다 따로 만들 수 있으므로 여러 코어에서 만든다. 그리는 순서는 그대로다
+        var seen = Items.Where(x => x.Show && (skip == null || !skip.Any(r => r.IntersectsWith(x.Tight)))).ToList(); var made = new List<Ink>[seen.Count];
+        Parallel.For(0, seen.Count, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Math.Min(6, Environment.ProcessorCount / 2)) }, n => made[n] = seen[n].B.Rows.Select(r => Ink.Of(p, r, 0, true)).Where(k => k != null).ToList());
+        for (int n = 0; n < seen.Count; n++)
         {
-            var inks = i.B.Rows.Select(r => Ink.Of(p, r, 0, true)).Where(k => k != null).ToList(); if (inks.Count == 0) continue;
+            var i = seen[n]; var inks = made[n]; if (inks.Count == 0) continue;
             foreach (var k in inks) { g.DrawImage(k.Patch, k.Area.X, k.Area.Y, k.Area.Width, k.Area.Height); k.Patch.Dispose(); }
-            var color = inks.OrderByDescending(k => k.Tight.Width).First().Color; var item = i; texts.Add(() => Paint2.Label(g, item, color, u, b.Width));
+            var color = inks.OrderByDescending(k => k.Tight.Width).First().Color; var item = i;
+            texts.Add(() =>
+            {
+                // 글과 자리가 그대로면 전에 그린 글자를 다시 쓴다. 배경만 새로 만든다
+                string key = item.B.Text + "|" + item.Px.ToString("0.0") + "|" + item.Align + "|" + Rectangle.Round(item.Tight);
+                if (item.Face == null || item.FaceKey != key || Math.Abs(item.FaceColor.R - color.R) + Math.Abs(item.FaceColor.G - color.G) + Math.Abs(item.FaceColor.B - color.B) > 40)
+                {
+                    if (item.Face != null) item.Face.Dispose();
+                    var a = Rectangle.Round(item.Tight); a.Inflate(60 + a.Width / 10, 40 + a.Height / 2); a.Intersect(new Rectangle(0, 0, b.Width, b.Height));
+                    item.Face = new Bitmap(a.Width, a.Height, PixelFormat.Format32bppPArgb); item.FaceAt = a; item.FaceKey = key; item.FaceColor = color;
+                    using (var f = Graphics.FromImage(item.Face)) { Paint2.Quality(f); f.TranslateTransform(-a.X, -a.Y); Paint2.Label(f, item, color, u, b.Width); }
+                }
+                g.DrawImage(item.Face, item.FaceAt);
+            });
         }
         foreach (var t in texts) t();
     }

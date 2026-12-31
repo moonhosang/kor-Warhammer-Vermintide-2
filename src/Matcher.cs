@@ -94,7 +94,9 @@ class Matcher
         string t = Digits(text); h = Look(t) ?? Compose(t); lock (memo) { if (memo.Count > 30000) memo.Clear(); memo[text] = h; } return h;
     }
     // "IO.O%"처럼 숫자 자리에서 글자로 읽힌 것을 되돌린다
-    static string Digits(string s) { s = Regex.Replace(s, @"(?<=[A-Za-z] )(?:011|이1|\(기1)(?=[\s:,.]|$)", "on"); s = Regex.Replace(s, @"(?<=[A-Za-z] )\(규(?=\s)", "of"); s = Regex.Replace(s, @"(?<=[\dIlOo|][.,][\dIlOo|])(?:96|9/0|0/0|9b)(?!\d)", "%"); return Regex.Replace(s, @"(?<![A-Za-z\d.])[\dIlOo|]{1,3}[.,][\dIlOo|]{1,2}(?=\s?%)", m => m.Value.Replace('I', '1').Replace('l', '1').Replace('|', '1').Replace('O', '0').Replace('o', '0').Replace(',', '.')); }
+    static string Digits(string s) { s = Regex.Replace(s, @"(?<=[A-Za-z] )(?:011|이1|\(기1)(?=[\s:,.]|$)", "on"); s = Regex.Replace(s, @"(?<=[A-Za-z] )\(규(?=\s)", "of");
+        // 영어에 끼어든 한글이나 로마 숫자는 깨진 글자다. 거기 바로 붙은 1이나 0도 숫자로 세지 않는다. 낱말은 남긴다
+        s = Regex.Replace(s, @"(?<=[가-힣ㄱ-ㅣⅠ-ⅿ一-龥])\d(?![\d.,/%])|(?<![\d.,/])\d(?=[가-힣ㄱ-ㅣⅠ-ⅿ一-龥])", ""); s = Regex.Replace(s, @"(?<=[\dIlOo|][.,][\dIlOo|])(?:96|9/0|0/0|9b)(?!\d)", "%"); return Regex.Replace(s, @"(?<![A-Za-z\d.])[\dIlOo|]{1,3}[.,][\dIlOo|]{1,2}(?=\s?%)", m => m.Value.Replace('I', '1').Replace('l', '1').Replace('|', '1').Replace('O', '0').Replace('o', '0').Replace(',', '.')); }
 
     // 게임이 조각을 이어 붙여 만든 글을 풀어서 옮긴다. 조각 하나라도 모르면 옮기지 않는다
     //   +5.0% Attack Speed (3.0% - 5.0%)      문장 (범위)

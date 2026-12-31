@@ -2,7 +2,7 @@
 
 Warhammer: Vermintide 2(워해머: 버민타이드 2, Steam)를 한국어로 즐기기 위한 비공식 **한글 덧자막** 프로그램입니다. 게임 파일을 고치지 않고, 화면에 나온 영어를 읽어 같은 자리에 한글을 띄웁니다.
 
-**[내려받기 (v1.2)](VT2_Korean_Overlay_v1.2.zip)** (열린 화면에서 "Download raw file"을 누르세요)
+**[내려받기 (v1.2.1)](VT2_Korean_Overlay_v1.2.1.zip)** (열린 화면에서 "Download raw file"을 누르세요)
 
 ![대사 자막](images/subtitle.jpg)
 ![대사 자막](images/subtitle2.jpg)
@@ -10,6 +10,7 @@ Warhammer: Vermintide 2(워해머: 버민타이드 2, Steam)를 한국어로 즐
 ![임무 목표](images/objective.jpg)
 ![F9 화면 전체 번역](images/menu.jpg)
 ![F9 툴팁](images/tooltip.jpg)
+![F9 탤런트 툴팁](images/talent.jpg)
 ![제목 화면의 단축키 안내](images/keys.jpg)
 
 ## 왜 덧자막인가
@@ -81,8 +82,8 @@ Steam 라이브러리에서 버민타이드 2를 오른쪽 단추로 눌러 **�
 
 | 파일 | SHA-256 |
 |---|---|
-| `VT2_Korean_Overlay_v1.2.zip` | `bb00bc405daf368de8a8150916cefa96dc141d10f4fb4ba6e398803232f011fc` |
-| `VT2KoreanOverlay.exe` | `dbef1b34c04b7e895f5c10ad2782a05d26aa30995df299d617c2b0d9daf8ceb3` |
+| `VT2_Korean_Overlay_v1.2.1.zip` | `8c354ea5ff3e1e6173a05486eec7b3fa23bc1bf1b0962e9b7b9f1723cabdf3d8` |
+| `VT2KoreanOverlay.exe` | `df63d89d7171a477fc0bf2c6e13513b174e4b5c29d398f2dd3b26231a2432397` |
 
 ## 제거
 프로그램을 끝내고 폴더를 지웁니다. 게임에는 되돌릴 것이 없습니다.

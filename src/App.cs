@@ -299,7 +299,7 @@ class Overlay : Glass
 
     void Loop()
     {
-        var held = new List<Tuple<Block, DateTime>>(); Tuple<Block, DateTime> goal = null; System.Threading.Tasks.Task<Tuple<List<Block>, bool, Block>> subs = null; bool nudged = false; DateTime seen = DateTime.MinValue; bool away = false;
+        var held = new List<Tuple<Block, DateTime>>(); Tuple<Block, DateTime> goal = null; System.Threading.Tasks.Task<Tuple<List<Block>, bool, Block, bool>> subs = null; bool nudged = false; DateTime seen = DateTime.MinValue; bool away = false;
         while (!quit)
         {
             try
@@ -325,17 +325,17 @@ class Overlay : Glass
                         // 제목 화면이 뜨면 바로 단축키를 알려 주고, 지나가면 바로 치운다. 한 번 지나간 뒤에는 다시 찾지 않는다
                         if (!nudged)
                         {
-                            if (reader.Title(b)) { seen = now; BeginInvoke(new Action(() => { if (keys) State(0, 1200); })); }
+                            if (got.Item4) { seen = now; BeginInvoke(new Action(() => { if (keys) State(0, 1200); })); }
                             else if (seen != DateTime.MinValue && (now - seen).TotalSeconds > 5 || (got.Item1.Count > 0 && !got.Item2) || got.Item3 != null) nudged = true;
                         }
                     }
                     if (!on) { held.Clear(); goal = null; }
                     if (subs == null && on)
                     {
-                        var copy = b.Clone(new Rectangle(0, 0, b.Width, b.Height), b.PixelFormat); var size = win.Size;
+                        var copy = b.Clone(new Rectangle(0, 0, b.Width, b.Height), b.PixelFormat); var size = win.Size; bool look = !nudged;
                         subs = System.Threading.Tasks.Task.Factory.StartNew(() =>
                         {
-                            using (copy) { Func<RectangleF, Bitmap> cut = f => copy.Clone(Rectangle.Intersect(Rectangle.Round(f), new Rectangle(0, 0, copy.Width, copy.Height)), copy.PixelFormat); bool w; var found = reader.Subtitles(size, cut, out w); return Tuple.Create(found, w, reader.Objective(size, cut)); }
+                            using (copy) { Func<RectangleF, Bitmap> cut = f => copy.Clone(Rectangle.Intersect(Rectangle.Round(f), new Rectangle(0, 0, copy.Width, copy.Height)), copy.PixelFormat); bool w; var found = reader.Subtitles(size, cut, out w); return Tuple.Create(found, w, reader.Objective(size, cut), look && reader.Title(copy)); }
                         });
                     }
                     var show = held.Select(h => h.Item1).OrderBy(x => x.Box.Y).ToList(); var go = goal == null ? null : goal.Item1;
@@ -395,7 +395,7 @@ static class Program
     [STAThread]
     static int Main(string[] a)
     {
-        Overlay.DpiAware(); Directory.CreateDirectory(Data); string dir = AppDomain.CurrentDomain.BaseDirectory; var log = new StringBuilder(); Paint2.Load(dir);
+        Overlay.DpiAware(); int tw, tio; ThreadPool.GetMinThreads(out tw, out tio); ThreadPool.SetMinThreads(Math.Max(tw, 32), tio); /* 인식을 기다리는 동안 화면 그리기가 밀리지 않게 */ Directory.CreateDirectory(Data); string dir = AppDomain.CurrentDomain.BaseDirectory; var log = new StringBuilder(); Paint2.Load(dir);
         try
         {
             if (a.Length >= 3 && a[0] == "--image")

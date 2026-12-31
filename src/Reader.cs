@@ -163,7 +163,10 @@ class Reader
             }
             if (best == null) continue;
             // 소문자로 시작하고 바로 위에 옮기지 못한 줄이 있으면 문단의 토막이다
-            string first = lines[i].Text.TrimStart(); if (!speech && first != "" && char.IsLower(first[0]) && first[0] != 'l' && best.En.Length > 0 && char.IsUpper(best.En[0]) && Enumerable.Range(0, i).Any(j => !used[j] && Follows(lines[j], lines[i]))) continue;
+            string first = lines[i].Text.TrimStart(); bool low = first != "" && char.IsLower(first[0]) && first[0] != 'l' && best.En.Length > 0 && char.IsUpper(best.En[0]);
+            // 마침표로 끝나는데 찾은 문장에는 마침표가 없을 때도 그렇다
+            bool tail = first.TrimEnd().EndsWith(".") && best.En.Length > 0 && char.IsLetter(best.En[best.En.Length - 1]);
+            if (!speech && (low || tail) && Enumerable.Range(0, i).Any(j => !used[j] && Follows(lines[j], lines[i]))) continue;
             best.Box = lines[i].Box;
             for (int n = 0; n < best.Lines; n++) { used[chain[n]] = true; best.Rows.Add(speech ? lines[chain[n]].Box : Trim(lines[chain[n]], best.En)); best.RowText.Add(lines[chain[n]].Text); best.Box = RectangleF.Union(best.Box, lines[chain[n]].Box); }
             res.Add(best);
