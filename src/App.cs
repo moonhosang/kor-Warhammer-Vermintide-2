@@ -350,14 +350,24 @@ class Overlay : Glass
     }
 
     // 게임 창이 한 번 나타났다가(또는 Steam이 켠 실행기가 끝나고) 5분 동안 없으면 스스로 끝낸다. 실행기에 머무는 동안은 세지 않는다
+    // Steam이 켰으면 덧자막이 남아 있는 동안 Steam이 게임을 실행 중으로 본다. 그래서 게임과 실행기가 모두 끝나면 10초 뒤에 끝낸다
+    // PLAY를 누르고 창이 뜨기 전에는 창 대신 안티치트나 게임 프로그램이 돌고 있으므로 이름으로 살핀다. 게임을 아직 못 봤으면 실행기가 업데이트로 다시 켜지는 중일 수 있어 30초를 준다
+    static readonly HashSet<string> crew = new HashSet<string>(new[] { "Launcher", "start_protected_game", "EasyAntiCheat_EOS_Setup", "EasyAntiCheat_Setup", "vermintide2", "vermintide2_dx12" }, StringComparer.OrdinalIgnoreCase);
+    static bool Crew()
+    {
+        bool any = false; foreach (var p in System.Diagnostics.Process.GetProcesses()) using (p) try { any |= crew.Contains(p.ProcessName); } catch (InvalidOperationException) { }
+        return any;
+    }
     public void Watch(System.Diagnostics.Process game)
     {
         new Thread(() =>
         {
-            bool seen = false; int gone = 0;
-            while (!quit && gone < 300)
+            bool seen = false; int gone = 0, over = 0;
+            while (!quit && gone < 300 && over < (seen ? 10 : 30))
             {
-                if (FindGame() != IntPtr.Zero) { seen = true; gone = 0; } else if (Lobby()) gone = 0; else if (seen || (game != null && game.HasExited)) gone++;
+                bool here = FindGame() != IntPtr.Zero, lobby = !here && Lobby(); if (here) seen = true;
+                if (here || lobby) gone = 0; else if (seen || (game != null && game.HasExited)) gone++;
+                over = game != null && !here && !lobby && game.HasExited && !Crew() ? over + 1 : 0;
                 Thread.Sleep(1000);
             }
             if (!quit) try { BeginInvoke(new Action(Close)); } catch (InvalidOperationException) { }
