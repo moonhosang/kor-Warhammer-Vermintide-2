@@ -1,0 +1,6 @@
+# 게임 원문, 게임 파일, 시험 자료는 올리지 않습니다
+/build/
+/work/*
+!/work/check.py
+!/work/unify.py
+__pycache__/
