@@ -3,6 +3,7 @@
 using System;
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading;
@@ -33,10 +34,14 @@ class Capture : IDisposable
         item = (GraphicsCaptureItem)Marshal.GetObjectForIUnknown(p); Marshal.Release(p); size = item.Size;
         pool = Direct3D11CaptureFramePool.CreateFreeThreaded(device, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, size);
         session = pool.CreateCaptureSession(item);
-        try { session.IsCursorCaptureEnabled = false; } catch { }
-        try { Wait(GraphicsCaptureAccess.RequestAccessAsync(GraphicsCaptureAccessKind.Borderless)); session.IsBorderRequired = false; } catch { } // 윈도우 10에서는 노란 테두리가 남는다
+        // 윈도우 10에는 아래 기능이 없다. 없는 이름이 든 메서드는 실행되기도 전에 통째로 실패하므로, 따로 떼어 부르는 쪽에서 잡는다
+        try { HideCursor(session); } catch { }
+        try { HideBorder(session); } catch { } // 윈도우 10에서는 노란 테두리가 남는다
         session.StartCapture();
     }
+
+    [MethodImpl(MethodImplOptions.NoInlining)] static void HideCursor(GraphicsCaptureSession s) { s.IsCursorCaptureEnabled = false; }
+    [MethodImpl(MethodImplOptions.NoInlining)] static void HideBorder(GraphicsCaptureSession s) { Wait(GraphicsCaptureAccess.RequestAccessAsync(GraphicsCaptureAccessKind.Borderless)); s.IsBorderRequired = false; }
 
     static T Wait<T>(IAsyncOperation<T> o) { while (o.Status == AsyncStatus.Started) Thread.Sleep(1); return o.GetResults(); }
 
