@@ -56,7 +56,7 @@ class Reader
         var res = new List<Line>();
         using (var s = SoftwareBitmap.CreateCopyFromBuffer(Windows.Security.Cryptography.CryptographicBuffer.CreateFromByteArray(px), BitmapPixelFormat.Bgra8, w, h, BitmapAlphaMode.Premultiplied))
         {
-            OcrResult found; var eng = free.Take(); try { var t = eng.RecognizeAsync(s); while (t.Status == Windows.Foundation.AsyncStatus.Started) System.Threading.Thread.Sleep(2); found = t.GetResults(); } finally { free.Add(eng); } // 인식기 하나는 한 번에 한 장만 읽는다
+            OcrResult found; var eng = free.Take(); try { var t = eng.RecognizeAsync(s); var clock = System.Diagnostics.Stopwatch.StartNew(); while (t.Status == Windows.Foundation.AsyncStatus.Started) { if (clock.ElapsedMilliseconds > 6000) { t.Cancel(); throw new TimeoutException("글자 인식이 대답하지 않습니다."); } System.Threading.Thread.Sleep(2); } found = t.GetResults(); } finally { free.Add(eng); } // 인식기 하나는 한 번에 한 장만 읽는다
             foreach (var l in found.Lines)
             {
                 // 멀리 떨어진 낱말은 다른 줄로 본다

@@ -43,7 +43,7 @@ class Capture : IDisposable
     [MethodImpl(MethodImplOptions.NoInlining)] static void HideCursor(GraphicsCaptureSession s) { s.IsCursorCaptureEnabled = false; }
     [MethodImpl(MethodImplOptions.NoInlining)] static void HideBorder(GraphicsCaptureSession s) { Wait(GraphicsCaptureAccess.RequestAccessAsync(GraphicsCaptureAccessKind.Borderless)); s.IsBorderRequired = false; }
 
-    static T Wait<T>(IAsyncOperation<T> o) { while (o.Status == AsyncStatus.Started) Thread.Sleep(1); return o.GetResults(); }
+    static T Wait<T>(IAsyncOperation<T> o) { var w = System.Diagnostics.Stopwatch.StartNew(); while (o.Status == AsyncStatus.Started) { if (w.ElapsedMilliseconds > 3000) { o.Cancel(); throw new TimeoutException("창 캡처가 대답하지 않습니다."); } Thread.Sleep(1); } return o.GetResults(); }
 
     // 가장 새 그림. 화면이 바뀌지 않았으면 앞서 받은 그림을 그대로 준다. 돌려준 그림은 이 클래스가 관리한다.
     public Bitmap Latest()

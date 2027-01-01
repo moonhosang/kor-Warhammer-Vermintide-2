@@ -82,13 +82,20 @@ static class Paint2
     }
 
     // 임무 설명은 영어가 흘러가는 자리에 번역 전문을 멈춰 두고 보여 준다. 흐르지 않으므로 제 속도로 읽을 수 있다
+    // 떠 있는 한글의 오른쪽 아래에 붙는 작은 닫기 안내
+    public static void Close(Graphics g, Size s, RectangleF by)
+    {
+        Quality(g); float u = Reader.Base(s) / 1080f, px = 19 * u, h = 30 * u, pad = 10 * u, k = Measure(g, "F6", px, 9999).Width + 7 * u, w = pad * 2 + k + Measure(g, "닫기", px, 9999).Width;
+        float x = Math.Max(0, Math.Min(s.Width - w, by.Right - w)), y = by.Bottom + 6 * u; if (y + h > s.Height) y = by.Y - h - 6 * u;
+        Panel(g, new RectangleF(x, y, w, h), 200, false); Text(g, "F6", px, new RectangleF(x + pad, y + (h - px * 1.25f) / 2, w, h), Gold, false); Text(g, "닫기", px, new RectangleF(x + pad + k, y + (h - px * 1.25f) / 2, w, h), Ink, false);
+    }
     public static void Story(Graphics g, Size s, Block story, Block tip, float scale)
     {
         Quality(g); float u = Reader.Base(s) / 1080f, cx = s.Width / 2f, top = (s.Height - Reader.Base(s)) / 2f;
         if (story != null)
         {
             float px = 30 * u * scale, pitch; string[] t; while (true) { t = Wrap(g, story.Text.Replace("\n", " "), px, 860 * u).Split('\n'); pitch = px * 1.42f; if (pitch * t.Length <= 300 * u || px < 21 * u) break; px -= u; }
-            float h = Math.Max(244 * u, pitch * t.Length + 40 * u), cy = top + 643 * u; var r = new RectangleF(cx - 460 * u, cy - h / 2, 920 * u, h); Panel(g, r, 255, true);
+            float h = Math.Max(244 * u, pitch * t.Length + 40 * u), cy = top + 643 * u; var r = new RectangleF(cx - 460 * u, cy - h / 2, 920 * u, h); Panel(g, r, 255, true); Close(g, s, r);
             for (int i = 0; i < t.Length; i++) Text(g, t[i], px, new RectangleF(r.X, cy + pitch * (i - (t.Length - 1) / 2f) - pitch / 2, r.Width, pitch), Ink, true);
         }
         if (tip != null)
@@ -140,7 +147,7 @@ static class Paint2
     public static Bitmap Keys(int height, bool screen, bool subs, int pressed)
     {
         float u = height / 1080f, px = 21 * u, line = 36 * u, pad = 16 * u, key = 54 * u, state = 78 * u; Color off = Color.FromArgb(150, 142, 130), lit = Color.FromArgb(150, 214, 96);
-        var rows = new[] { new[] { "F9", "스킬 설명 볼 때", screen ? "ON" : "OFF" }, new[] { "F8", "잘 안 되면 다시 번역", pressed == 8 ? "실행" : "" }, new[] { "F7", "대사 자막", subs ? "ON" : "OFF" } }; int[] id = { 9, 8, 7 };
+        var rows = new[] { new[] { "F9", "스킬 설명 볼 때", screen ? "ON" : "OFF" }, new[] { "F8", "잘 안 되면 다시 번역", pressed == 8 ? "실행" : "" }, new[] { "F7", "대사 자막", subs ? "ON" : "OFF" }, new[] { "F6", "떠 있는 한글 닫기", pressed == 6 ? "실행" : "" } }; int[] id = { 9, 8, 7, 6 };
         float w = pad * 2 + key + 190 * u + state, head = pressed == 0 ? 66 * u : 0, h = line * rows.Length + pad + head; var b = new Bitmap((int)w, (int)h, PixelFormat.Format32bppPArgb);
         using (var g = Graphics.FromImage(b))
         {
@@ -298,20 +305,20 @@ class Overlay : Glass
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     readonly Reader reader; readonly string title; readonly NotifyIcon tray; readonly float scale; readonly Rectangle? board;
-    volatile bool on = true, quit, whole, shot, again; bool wide; Rectangle win; IntPtr hwnd; Capture cap; bool legacy; Scene scene; string last = "";
+    volatile bool on = true, quit, whole, shot, again; bool wide; Rectangle win; IntPtr hwnd; Capture cap; Scene scene; string last = "";
 
     public Overlay(Reader r, string windowTitle, float textScale, bool second)
     {
         reader = r; title = windowTitle; scale = textScale;
         Text = "버민타이드 2 한글 덧자막";
         if (second) { var o = Screen.AllScreens.FirstOrDefault(x => !x.Primary); if (o != null) board = o.Bounds; }
-        var menu = new ContextMenuStrip(); menu.Items.Add("스킬 설명 번역 켜기/끄기 (F9)", null, (a, b) => Shot()); menu.Items.Add("다시 번역 (F8)", null, (a, b) => Again()); menu.Items.Add("자막 켜기/끄기 (F7)", null, (a, b) => Toggle()); menu.Items.Add("끝내기", null, (a, b) => { Program.Bye(); Close(); });
+        var menu = new ContextMenuStrip(); menu.Items.Add("스킬 설명 번역 켜기/끄기 (F9)", null, (a, b) => Shot()); menu.Items.Add("다시 번역 (F8)", null, (a, b) => Again()); menu.Items.Add("자막 켜기/끄기 (F7)", null, (a, b) => Toggle()); menu.Items.Add("떠 있는 한글 닫기 (F6)", null, (a, b) => Dismiss()); menu.Items.Add("끝내기", null, (a, b) => { Program.Bye(); Close(); });
         tray = new NotifyIcon { Icon = SystemIcons.Application, Text = Text, Visible = true, ContextMenuStrip = menu };
     }
     protected override void OnLoad(EventArgs e)
     {
         base.OnLoad(e);
-        new Thread(Loop) { IsBackground = true }.Start();
+        new Thread(Loop) { IsBackground = true }.Start(); new Thread(Guard) { IsBackground = true }.Start();
     }
     protected override void OnFormClosing(FormClosingEventArgs e) { quit = true; Hook(false); tray.Dispose(); base.OnFormClosing(e); }
     readonly Badge badge = new Badge(); readonly Tip tip = new Tip(); bool keys, warned;
@@ -319,11 +326,15 @@ class Overlay : Glass
     void Hook(bool want)
     {
         if (keys == want) return; keys = want;
-        if (!want) { for (int i = 1; i <= 3; i++) UnregisterHotKey(Handle, i); badge.Away(); tip.Set(win, false, false); return; }
+        if (!want) { for (int i = 1; i <= 3; i++) UnregisterHotKey(Handle, i); HookClose(false); badge.Away(); tip.Set(win, false, false); return; }
         bool ok = RegisterHotKey(Handle, 1, 0x4000, (uint)Keys.F9) & RegisterHotKey(Handle, 2, 0x4000, (uint)Keys.F7) & RegisterHotKey(Handle, 3, 0x4000, (uint)Keys.F8);
         if (!ok && !warned) { warned = true; tray.ShowBalloonTip(4000, Text, "F7, F8, F9 가운데 하나를 다른 프로그램이 쓰고 있습니다. 아이콘 메뉴를 쓰세요.", ToolTipIcon.Warning); }
     }
-    protected override void WndProc(ref Message m) { if (m.Msg == 0x312) { int k = (int)m.WParam; if (k == 1) Shot(); else if (k == 2) Toggle(); else Again(); } base.WndProc(ref m); }
+    protected override void WndProc(ref Message m) { if (m.Msg == 0x312) { int k = (int)m.WParam; if (k == 1) Shot(); else if (k == 2) Toggle(); else if (k == 4) Dismiss(); else Again(); } base.WndProc(ref m); }
+    // F6은 게임 화면에 한글이 떠 있을 때만 잡는다
+    bool closing; void HookClose(bool want) { want &= keys; if (closing == want) return; closing = want; if (want) RegisterHotKey(Handle, 4, 0x4000, (uint)Keys.F6); else UnregisterHotKey(Handle, 4); }
+    // F6: 지금 떠 있는 한글만 닫는다. 같은 글은 화면에서 사라졌다가 다시 나올 때까지 띄우지 않고, 새 글은 그대로 나온다
+    volatile bool dismiss; void Dismiss() { dismiss = true; shot = false; whole = false; last = ""; Clear(); State(6, 1500); }
     // 방금 누른 키의 상태판이 떠 있는 동안에는 겹치지 않게 비켜 준다
     void Guide(bool want) { tip.Set(board ?? win, want && keys && !badge.Visible, whole || shot); }
     void State(int pressed, int ms) { tip.Set(win, false, false); if (win.Width > 0) badge.Pop(board ?? win, whole || shot, on, pressed, ms); }
@@ -382,47 +393,101 @@ class Overlay : Glass
     }
     [StructLayout(LayoutKind.Sequential)] struct RC2 { public int L, T, R, B; }
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out RC2 r, int n);
-    // 게임 화면(테두리와 제목 줄을 뺀 부분) 한 장
+    // 게임 화면(테두리와 제목 줄을 뺀 부분) 한 장. 위의 방법이 안 되면 아래로 내려간다. 마지막 것만 깜빡인다
+    //  0 창 캡처  1 창 그림 복사(PrintWindow)  2 덧자막을 캡처에서 빼고 화면 읽기  3 덧자막을 잠깐 지우고 화면 읽기
     Bitmap Frame()
     {
-        if (!legacy)
+        // 창 캡처는 창이 막 뜨거나 바뀌는 순간에 한 번 실패할 수 있다. 그때마다 포기하지 않고 몇 번 더 해 본다
+        if (hwnd != capFor) { capFor = hwnd; capFails = 0; capNext = DateTime.MinValue; capNulls = 0; printBad = false; strikes = 0; oldDots = oldScreen = null; }
+        if (force <= 0 && capFails < 6 && DateTime.UtcNow >= capNext)
             try
             {
-                if (cap == null || cap.Window != hwnd) { if (cap != null) cap.Dispose(); cap = null; cap = new Capture(hwnd); }
-                var f = cap.Latest(); RC2 o;
-                if (f != null)
-                {
-                    if (DwmGetWindowAttribute(hwnd, 9, out o, 16) != 0) { o.L = win.X; o.T = win.Y; }
-                    var part = Rectangle.Intersect(new Rectangle(0, 0, f.Width, f.Height), new Rectangle(Math.Max(0, win.X - o.L), Math.Max(0, win.Y - o.T), win.Width, win.Height));
-                    if (part.Width == win.Width && part.Height == win.Height) return f.Clone(part, f.PixelFormat);
-                }
-                return null;
+                var f = Window(); if (f != null && Broken(f)) { f.Dispose(); throw new Exception("창 캡처가 " + fault + " 그림을 줍니다."); }
+                if (f != null) { capNulls = 0; if ((DateTime.UtcNow - capNext).TotalSeconds > 60) capFails = 0; Use(0); return f; }
+                if (++capNulls < (way > 0 ? 1 : 4)) return null;
+                throw new Exception("창 캡처가 그림을 주지 않습니다.");
             }
-            catch (Exception ex) { legacy = true; File.AppendAllText(Path.Combine(Program.Data, "error.log"), DateTime.Now + " 창 캡처를 쓸 수 없어 화면을 직접 읽습니다. " + ex + "\r\n"); }
-        // 창 캡처가 안 되는 윈도우: 덮은 한글을 잠깐 지우고 화면을 뜬다
-        if (board == null && last != "") { Clear(); Thread.Sleep(50); last = ""; }
+            catch (Exception ex)
+            {
+                if (cap != null) cap.Dispose(); cap = null; capNulls = 0; capFails++; capNext = DateTime.UtcNow.AddSeconds(3 * capFails); Note("창 캡처 실패 " + capFails + "번째. " + ex);
+            }
+        if (force <= 1 && !printBad) { var f = Print(); if (f != null) { Use(1); return f; } }
+        if (board != null) { Use(2); return Grab(win); } // 덧자막이 다른 모니터에 있으면 가리지 않는다
+        if (force <= 2 && Unseen()) { Use(2); return Grab(win); }
+        Use(3); if (last != "") { Clear(); Thread.Sleep(50); last = ""; }
         return Grab(win);
+    }
+    static readonly int force = Array.IndexOf(new[] { "", "print", "hide", "erase" }, Environment.GetEnvironmentVariable("VT2KO_CAPTURE") ?? ""); // 시험용
+    static readonly string[] ways = { "창 캡처", "창 그림 복사", "덧자막을 빼고 화면 읽기", "덧자막을 지우고 화면 읽기(깜빡임)" };
+    IntPtr capFor; int capFails, capNulls, strikes, way = -1, unseen; DateTime capNext, compared; bool printBad; byte[] oldDots, oldScreen; string fault;
+    void Use(int w) { if (way == w) return; way = w; Note("화면을 읽는 방법: " + ways[w]); }
+    static void Note(string s) { var f = Path.Combine(Program.Data, "error.log"); if (File.Exists(f) && new FileInfo(f).Length > 1 << 20) File.Delete(f); File.AppendAllText(f, DateTime.Now + " [1.2.9, 윈도우 " + Build() + "] " + s + "\r\n"); }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct OSV { public int Size, Major, Minor, Build, Platform; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Pack; }
+    [DllImport("ntdll.dll", CharSet = CharSet.Unicode)] static extern int RtlGetVersion(ref OSV v);
+    static int Build() { var v = new OSV(); v.Size = Marshal.SizeOf(v); return RtlGetVersion(ref v) == 0 ? v.Build : 0; }
+
+    Bitmap Window()
+    {
+        if (cap == null || cap.Window != hwnd) { if (cap != null) cap.Dispose(); cap = null; cap = new Capture(hwnd); }
+        var f = cap.Latest(); RC2 o; if (f == null) return null;
+        if (DwmGetWindowAttribute(hwnd, 9, out o, 16) != 0) { o.L = win.X; o.T = win.Y; }
+        var part = Rectangle.Intersect(new Rectangle(0, 0, f.Width, f.Height), new Rectangle(Math.Max(0, win.X - o.L), Math.Max(0, win.Y - o.T), win.Width, win.Height));
+        return part.Width == win.Width && part.Height == win.Height ? f.Clone(part, f.PixelFormat) : null;
+    }
+
+    // 윈도우 8.1부터 있는 기능. 윈도우가 갖고 있는 게임 창의 그림을 받으므로 위에 덮은 덧자막이 찍히지 않는다
+    [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, int flags);
+    Bitmap Print()
+    {
+        var b = new Bitmap(win.Width, win.Height, PixelFormat.Format32bppRgb); bool ok;
+        using (var g = Graphics.FromImage(b)) { var dc = g.GetHdc(); ok = PrintWindow(hwnd, dc, 3); g.ReleaseHdc(dc); }
+        if (ok && Broken(b)) { ok = false; Note("창 그림 복사가 " + fault + " 그림을 줍니다."); }
+        if (ok) return b;
+        printBad = true; b.Dispose(); return null;
+    }
+    // 까만 그림이나 멈춘 그림이 오면 이미 사라진 자막을 계속 읽게 된다. 1초마다 실제 화면과 견주어 세 번 잇달아 이상하면 그 방법을 버린다
+    bool Broken(Bitmap b)
+    {
+        if ((DateTime.UtcNow - compared).TotalMilliseconds < 1000) return false; compared = DateTime.UtcNow;
+        byte[] p = Dots(b), was = oldDots; oldDots = p; bool black = p.All(x => x < 8), same = was != null && p.SequenceEqual(was);
+        if (!black && !same) { strikes = 0; oldScreen = null; return false; } // 그림이 살아 움직이면 화면을 뜰 것도 없다
+        byte[] s, old = oldScreen; using (var g = Grab(win)) s = Dots(g); oldScreen = s;
+        bool dark = black && s.Count(x => x >= 24) > s.Length / 20, stuck = same && old != null && s.Where((x, i) => Math.Abs(x - old[i]) > 12).Count() > s.Length / 5;
+        if (!dark && !stuck) { strikes = 0; return false; }
+        fault = dark ? "까만" : "멈춘"; if (++strikes < 3) return false; strikes = 0; oldDots = oldScreen = null; return true;
+    }
+    static byte[] Dots(Bitmap b) { var r = new byte[40 * 24]; for (int i = 0; i < r.Length; i++) { var c = b.GetPixel((i % 40 * 2 + 1) * b.Width / 80, (i / 40 * 2 + 1) * b.Height / 48); r[i] = (byte)((c.R + c.G + c.B) / 3); } return r; }
+
+    // 윈도우 10 2004부터 있는 기능. 덧자막 창이 눈에는 보이고 화면을 찍을 때만 빠진다. 더 옛날 윈도우에서는 까맣게 찍히므로 쓰지 않는다
+    [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr h, int a);
+    bool Unseen()
+    {
+        if (unseen == 0) unseen = Build() >= 19041 && (bool)Invoke(new Func<bool>(() => SetWindowDisplayAffinity(Handle, 0x11) & SetWindowDisplayAffinity(badge.Handle, 0x11) & SetWindowDisplayAffinity(tip.Handle, 0x11))) ? 1 : -1;
+        return unseen > 0;
     }
     static Bitmap Grab(Rectangle r) { var b = new Bitmap(r.Width, r.Height, PixelFormat.Format32bppRgb); using (var g = Graphics.FromImage(b)) g.CopyFromScreen(r.Location, Point.Empty, r.Size); return b; }
 
     void Loop()
     {
-        int idle = 0; bool toured = false; var steady = new Steady(); var aims = new Steady(); var held = new List<Tuple<Block, DateTime>>(); Tuple<Block, DateTime> goal = null; System.Threading.Tasks.Task<Tuple<List<Block>, bool, Block, bool, Block, Block, int>> subs = null; Block story = null, tip = null; DateTime load = DateTime.MinValue; bool nudged = false; DateTime seen = DateTime.MinValue; bool away = false; System.Threading.Tasks.Task<bool> tabs = null; DateTime looked = DateTime.MinValue, menu = DateTime.MinValue, peeked = DateTime.MinValue;
+        int idle = 0; var shut = new Dictionary<string, DateTime>(); string plain = ""; DateTime since = DateTime.UtcNow; bool toured = false; var steady = new Steady(); var aims = new Steady(); var held = new List<Tuple<Block, DateTime>>(); Tuple<Block, DateTime> goal = null; System.Threading.Tasks.Task<Tuple<List<Block>, bool, Block, bool, Block, Block, int>> subs = null; Block story = null, tip = null; DateTime load = DateTime.MinValue; bool nudged = false; DateTime seen = DateTime.MinValue; bool away = false; System.Threading.Tasks.Task<bool> tabs = null; DateTime looked = DateTime.MinValue, menu = DateTime.MinValue, peeked = DateTime.MinValue;
         while (!quit)
         {
             try
             {
                 bool here = Locate(), front = hwnd != IntPtr.Zero && GetForegroundWindow() == hwnd; if (front != keys) BeginInvoke(new Action(() => Hook(front)));
                 // 다른 창에 다녀와도 켜고 끈 상태는 그대로 둔다. 화면만 새로 읽는다
-                if (!here) { if (last != "") Clear(); last = ""; away = true; held.Clear(); goal = null; Thread.Sleep(250); continue; }
+                beat = DateTime.UtcNow; if (!here) { good = beat; if (last != "") Clear(); last = ""; away = true; held.Clear(); goal = null; Thread.Sleep(250); continue; }
                 if (away) { away = false; if (whole) { scene = new Scene(reader); last = "whole"; } }
                 if (shot) { shot = false; scene = new Scene(reader); whole = true; last = "whole"; Clear(); }
                 // F8: 지금까지 읽은 것을 버리고 처음부터 다시 읽는다
-                if (again) { again = false; held.Clear(); goal = null; last = whole ? "whole" : ""; if (whole) scene = new Scene(reader); Clear(); }
+                if (again) { again = false; shut.Clear(); held.Clear(); goal = null; last = whole ? "whole" : ""; if (whole) scene = new Scene(reader); Clear(); }
                 if (!whole && !on) { BeginInvoke(new Action(() => Guide(false))); held.Clear(); goal = null; Thread.Sleep(80); continue; }
                 using (var b = Frame())
                 {
-                    if (b == null) { Thread.Sleep(100); continue; }
+                    beat = DateTime.UtcNow;
+                    // 그림을 못 받는 동안에는 자막이 끝났는지 알 수 없다. 남겨 두느니 지운다
+                    if (b == null) { if ((beat - good).TotalMilliseconds > 1500 && last != "") { Clear(); last = ""; held.Clear(); goal = null; if (whole) scene = new Scene(reader); } Thread.Sleep(100); continue; }
+                    good = beat;
                     // 장비와 탤런트 창에 들어가면 F9를 알려 주고, 나가면 치운다. 맨 위 한 줄만 이따금 읽는다
                     if (tabs != null && tabs.IsCompleted) { if (tabs.Result) menu = DateTime.UtcNow; tabs = null; bool there = (DateTime.UtcNow - menu).TotalMilliseconds < 900; BeginInvoke(new Action(() => Guide(there))); }
                     if (tabs == null && (DateTime.UtcNow - looked).TotalMilliseconds > 350)
@@ -433,6 +498,7 @@ class Overlay : Glass
                     // 제목 화면은 그림으로 알아본다. 등장하자마자 단축키를 알려 주고, 불러오는 동안에도 그대로 두고, 지나가면 치운다
                     if ((DateTime.UtcNow - peeked).TotalMilliseconds > 250) { peeked = DateTime.UtcNow; if (Reader.Cover(b) > 0.8) { seen = peeked; BeginInvoke(new Action(() => { if (keys) State(0, 900); })); } }
                     // 자막은 화면 번역과 따로, 동시에 읽는다. 둘 다 켜져 있으면 둘 다 제 속도로 나온다
+                    if (subs != null && !subs.IsCompleted && (!whole || (DateTime.UtcNow - asked).TotalSeconds > 10) && !subs.Wait(whole ? 0 : 10000)) throw new TimeoutException("자막 읽기가 끝나지 않습니다.");
                     if (subs != null && (!whole || subs.IsCompleted))
                     {
                         var got = subs.Result; subs = null; var now = DateTime.UtcNow; if (got.Item1.Count > 0) wide = got.Item2; var now1 = steady.Fix(got.Item1, Reader.Base(win.Size) / 1080f, now);
@@ -451,6 +517,7 @@ class Overlay : Glass
                     if (!on) { held.Clear(); goal = null; story = tip = null; }
                     if (subs == null && on)
                     {
+                        asked = DateTime.UtcNow;
                         var copy = b.Clone(new Rectangle(0, 0, b.Width, b.Height), b.PixelFormat); var size = win.Size; bool look = !nudged, told = story != null;
                         subs = System.Threading.Tasks.Task.Factory.StartNew(() =>
                         {
@@ -460,27 +527,52 @@ class Overlay : Glass
                                 if (!told && !brief && (kind == 1 || kind == 3) && found.Count == 0 && ++idle % 3 == 0) st = reader.Story(size, cut); if (brief) ti = reader.Advice(size, cut); return Tuple.Create(found, w, name, look && reader.Title(copy), st, ti, kind); }
                         });
                     }
-                    var show = held.Select(h => h.Item1).OrderBy(x => x.Box.Y).ToList(); var go = goal == null ? null : goal.Item1;
-                    string sig = string.Join("|", show.Select(x => x.Speaker + x.Text + (int)(x.Box.Y / 12) + "," + (int)(x.Box.X / 12))) + "#" + (go == null ? "" : go.Text) + "#" + (story == null ? "" : story.Text) + "#" + (tip == null ? "" : tip.Text); Block st1 = story, ti1 = tip;
+                    var show = held.Select(h => h.Item1).OrderBy(x => x.Box.Y).ToList(); var go = goal == null ? null : goal.Item1; Block st1 = story, ti1 = tip;
+                    // 닫은 글은 화면에 남아 있는 동안 빼고, 5초 동안 안 보이면 잊는다
+                    var all = show.Concat(new[] { go, st1, ti1 }.Where(x => x != null)).ToList(); if (dismiss) { dismiss = false; foreach (var x in all) shut[x.En] = DateTime.UtcNow; }
+                    if (shut.Count > 0)
+                    {
+                        foreach (var x in all) if (shut.ContainsKey(x.En)) shut[x.En] = DateTime.UtcNow; foreach (var k in shut.Where(x => (DateTime.UtcNow - x.Value).TotalSeconds > 5).Select(x => x.Key).ToList()) shut.Remove(k);
+                        show.RemoveAll(x => shut.ContainsKey(x.En)); if (go != null && shut.ContainsKey(go.En)) go = null; if (st1 != null && shut.ContainsKey(st1.En)) st1 = null; if (ti1 != null && shut.ContainsKey(ti1.En)) ti1 = null;
+                    }
+                    bool shown = whole || show.Count > 0 || go != null || st1 != null || ti1 != null; if (shown != closing) BeginInvoke(new Action(() => HookClose(shown)));
+                    // 대사나 미션 이름이 10초 넘게 그대로면 닫는 키를 알려 준다
+                    string text = string.Join("|", show.Select(x => x.Text)) + "#" + (go == null ? "" : go.Text); if (text != plain) { plain = text; since = DateTime.UtcNow; } var by = go ?? show.FirstOrDefault(); bool stay = by != null && st1 == null && (DateTime.UtcNow - since).TotalSeconds > 10;
+                    string sig = string.Join("|", show.Select(x => x.Speaker + x.Text + (int)(x.Box.Y / 12) + "," + (int)(x.Box.X / 12))) + "#" + (go == null ? "" : go.Text) + "#" + (st1 == null ? "" : st1.Text) + "#" + (ti1 == null ? "" : ti1.Text) + (stay ? "닫기" : "");
                     if (whole)
                     {
                         var sc = scene; var busy = show.Select(x => x.Box).ToList(); if (go != null) busy.Add(go.Box);
-                        if ((sc.Step(b, false) | sig != last) && whole) { last = sig; Show(g => { sc.Draw(g, b, busy); Paint2.Subtitles(g, win.Size, show, go, scale, wide); Paint2.Story(g, win.Size, st1, ti1, scale); }); }
+                        if ((sc.Step(b, false) | sig != last) && whole) { last = sig; Show(g => { sc.Draw(g, b, busy); Paint2.Subtitles(g, win.Size, show, go, scale, wide); Paint2.Story(g, win.Size, st1, ti1, scale); if (stay) Paint2.Close(g, win.Size, by.Box); }); }
                     }
-                    else if (sig != last && !shot) { last = sig; Show(g => { Paint2.Subtitles(g, win.Size, show, go, scale, wide); Paint2.Story(g, win.Size, st1, ti1, scale); }); }
+                    else if (sig != last && !shot) { last = sig; Show(g => { Paint2.Subtitles(g, win.Size, show, go, scale, wide); Paint2.Story(g, win.Size, st1, ti1, scale); if (stay) Paint2.Close(g, win.Size, by.Box); }); }
                 }
-                Thread.Sleep(legacy ? (whole ? 400 : 1200) : whole ? 60 : 120);
+                Thread.Sleep(way == 3 ? (whole ? 400 : 1200) : whole ? 60 : 120);
             }
-            catch (Exception ex) { File.AppendAllText(Path.Combine(Program.Data, "error.log"), DateTime.Now + " " + ex + "\r\n"); Thread.Sleep(1000); }
+            catch (Exception ex)
+            {
+                // 읽던 것을 모두 버리고 지운 뒤 새로 시작한다. 그대로 두면 같은 오류를 되풀이하며 옛 자막이 화면에 남는다
+                subs = null; tabs = null; held.Clear(); goal = null; story = tip = null; steady = new Steady(); aims = new Steady(); if (whole) scene = new Scene(reader); last = whole ? "whole" : ""; Clear();
+                Note(ex.ToString()); beat = DateTime.UtcNow; Thread.Sleep(1000);
+            }
         }
     }
-    void Clear() { Show(g => { }); }
+    // 읽는 쪽이 통째로 멎어도 자막이 남지 않게, 따로 도는 감시자가 4초 동안 소식이 없으면 지운다
+    DateTime beat = DateTime.UtcNow, good = DateTime.UtcNow, asked; volatile bool drawn;
+    void Guard()
+    {
+        while (!quit)
+        {
+            Thread.Sleep(500); if (!drawn || (DateTime.UtcNow - beat).TotalSeconds < 4) continue;
+            try { Clear(); last = ""; Note("읽기가 멎어 자막을 지웠습니다."); } catch (Exception) { }
+        }
+    }
+    void Clear() { Show(g => { }); drawn = false; }
     void Show(Action<Graphics> draw)
     {
         if (quit || !IsHandleCreated || win.Width == 0) return;
         using (var b = new Bitmap(win.Width, win.Height, PixelFormat.Format32bppPArgb))
         {
-            using (var g = Graphics.FromImage(b)) draw(g);
+            using (var g = Graphics.FromImage(b)) draw(g); drawn = true;
             BeginInvoke(new Action<Bitmap>(Push), b.Clone());
         }
     }
@@ -540,7 +632,7 @@ static class Program
                 return 0;
             }
             if (a.Length > 1 && a[0] == "--title") { AttachConsole(-1); var o = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true }; var r = new Reader(Load(dir, log)); foreach (var f in a.Skip(1)) using (var b = new Bitmap(f)) { var q = System.Diagnostics.Stopwatch.StartNew(); using (var s = b.Clone(Reader.Tabs(b.Size), PixelFormat.Format32bppRgb)) o.Write(r.Menu(s, b.Size) ? "[장비/탤런트 창] " : "[-] "); o.Write(q.ElapsedMilliseconds + "ms "); q.Restart(); o.Write("그림 " + Reader.Cover(b).ToString("0.00") + " " + q.ElapsedMilliseconds + "ms "); var w = System.Diagnostics.Stopwatch.StartNew(); bool t = r.Title(b); o.WriteLine(Path.GetFileName(f) + " " + (t ? "제목 화면" : "-") + " " + w.ElapsedMilliseconds + "ms" + r.TitleText); } return 0; }
-            if (a.Length == 3 && a[0] == "--tip") { using (var src = new Bitmap(a[1])) using (var b = new Bitmap(src)) { int y = 36; foreach (int k in new[] { 0, 8, 9, 7 }) using (var c = Paint2.Keys(b.Height, k == 8 || k == 9, k != 7, k)) using (var g = Graphics.FromImage(b)) { g.DrawImage(c, b.Width - c.Width - 36, y, c.Width, c.Height); y += c.Height + 12; } foreach (bool k in new[] { false, true }) using (var c = Paint2.Hint(b.Height, k)) using (var g = Graphics.FromImage(b)) { var at = Paint2.HintAt(b.Size, c.Size); g.DrawImage(c, at.X, at.Y + (k ? 50 : 0), c.Width, c.Height); } b.Save(a[2], ImageFormat.Png); } return 0; }
+            if (a.Length == 3 && a[0] == "--tip") { using (var src = new Bitmap(a[1])) using (var b = new Bitmap(src)) { int y = 36; foreach (int k in new[] { 0, 8, 9, 7, 6 }) using (var c = Paint2.Keys(b.Height, k == 8 || k == 9, k != 7, k)) using (var g = Graphics.FromImage(b)) { g.DrawImage(c, b.Width - c.Width - 36, y, c.Width, c.Height); y += c.Height + 12; } foreach (bool k in new[] { false, true }) using (var c = Paint2.Hint(b.Height, k)) using (var g = Graphics.FromImage(b)) { var at = Paint2.HintAt(b.Size, c.Size); g.DrawImage(c, at.X, at.Y + (k ? 50 : 0), c.Width, c.Height); } using (var g = Graphics.FromImage(b)) { Paint2.Story(g, b.Size, new Block { En = "x", Text = "시험용 임무 설명입니다. 길어도 칸 안에 들어가고, 오른쪽 아래에 닫기 안내가 보여야 합니다." }, null, 1); Paint2.Close(g, b.Size, new RectangleF(b.Width * .3f, b.Height * .84f, b.Width * .4f, b.Height * .03f)); } b.Save(a[2], ImageFormat.Png); } return 0; }
             if (a.Length == 3 && a[0] == "--capture")
             {
                 IntPtr h = IntPtr.Zero; foreach (var p in System.Diagnostics.Process.GetProcesses()) if (p.MainWindowTitle == a[1]) h = p.MainWindowHandle;
