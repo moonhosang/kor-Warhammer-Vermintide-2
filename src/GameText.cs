@@ -1,4 +1,4 @@
-// 게임과 창작마당 한글패치에서 문장표를 읽는다. 어떤 파일에도 쓰지 않는다.
+// 게임에서 영어 문장표를, 함께 든 tsv에서 한글을 읽는다. 어떤 파일에도 쓰지 않는다.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -10,7 +10,7 @@ using System.Text.RegularExpressions;
 static class GameText
 {
     const ulong StringsType = 0x0D972BAB10B40FD3UL; const uint TableMagic = 0x3E85F3AE;
-    public const string TextBundle = "ab0abf5ac607baf5", KoreanMod = "2430437198";
+    public const string TextBundle = "ab0abf5ac607baf5";
 
     public static byte[] Unpack(string path, Zstd z, int maxChunks)
     {
@@ -80,15 +80,6 @@ static class GameText
         return en;
     }
 
-    public static Dictionary<uint, string> Korean(string modFolder)
-    {
-        var ko = new Dictionary<uint, string>();
-        foreach (var f in Directory.GetFiles(modFolder, "*.mod_bundle"))
-            foreach (var t in Tables(Unpack(f, null, 0)))
-                foreach (var kv in t) if (Regex.IsMatch(kv.Value, "[가-힣]")) ko[kv.Key] = kv.Value;
-        return ko;
-    }
-
     // 추가 번역: 한 줄에 "번호(16진수) 탭 한글"
     public static void Extra(string path, Dictionary<uint, string> ko, bool replace)
     {
@@ -134,11 +125,6 @@ static class GameText
     public static string FindGame()
     {
         foreach (var lib in Libraries()) { var g = Path.Combine(lib, @"steamapps\common\Warhammer Vermintide 2"); if (Directory.Exists(Path.Combine(g, "bundle"))) return g; }
-        return null;
-    }
-    public static string FindMod()
-    {
-        foreach (var lib in Libraries()) { var g = Path.Combine(lib, @"steamapps\workshop\content\552500\" + KoreanMod); if (Directory.Exists(g) && Directory.GetFiles(g, "*.mod_bundle").Length > 0) return g; }
         return null;
     }
     static IEnumerable<string> Libraries()

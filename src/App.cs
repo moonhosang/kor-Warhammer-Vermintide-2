@@ -434,7 +434,7 @@ class Overlay : Glass
     static readonly string[] ways = { "창 캡처", "창 그림 복사", "덧자막을 빼고 화면 읽기", "덧자막을 지우고 화면 읽기(깜빡임)" };
     IntPtr capFor; int capFails, capNulls, strikes, way = -1, unseen; DateTime capNext, compared; bool printBad, refused; byte[] oldDots, oldScreen; string fault, capWhy;
     void Use(int w) { if (way == w) return; way = w; Note("화면을 읽는 방법: " + ways[w]); }
-    static void Note(string s) { var f = Path.Combine(Program.Data, "error.log"); if (File.Exists(f) && new FileInfo(f).Length > 1 << 20) File.Delete(f); File.AppendAllText(f, DateTime.Now + " [1.2.11, 윈도우 " + Build() + "] " + s + "\r\n"); }
+    static void Note(string s) { var f = Path.Combine(Program.Data, "error.log"); if (File.Exists(f) && new FileInfo(f).Length > 1 << 20) File.Delete(f); File.AppendAllText(f, DateTime.Now + " [1.2.12, 윈도우 " + Build() + "] " + s + "\r\n"); }
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct OSV { public int Size, Major, Minor, Build, Platform; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Pack; }
     [DllImport("ntdll.dll", CharSet = CharSet.Unicode)] static extern int RtlGetVersion(ref OSV v);
     static int Build() { var v = new OSV(); v.Size = Marshal.SizeOf(v); return RtlGetVersion(ref v) == 0 ? v.Build : 0; }
@@ -600,12 +600,11 @@ static class Program
 
     static Matcher Load(string dir, StringBuilder log)
     {
-        string game = GameText.FindGame(), mod = GameText.FindMod();
+        string game = GameText.FindGame();
         if (game == null) throw new Exception("버민타이드 2가 설치된 폴더를 찾지 못했습니다.");
-        var en = GameText.English(game); var ko = mod == null ? new Dictionary<uint, string>() : GameText.Korean(mod);
-        log.AppendLine("게임 문장 " + en.Count + ", 창작마당 한글 " + ko.Count); GameText.Extra(Path.Combine(dir, "korean_extra.tsv"), ko, false); GameText.Extra(Path.Combine(dir, "korean_fix.tsv"), ko, true); log.AppendLine("용어를 맞춘 문장 " + GameText.Terms(Path.Combine(dir, "korean_terms.tsv"), en, ko));
+        var en = GameText.English(game); var ko = new Dictionary<uint, string>(); GameText.Extra(Path.Combine(dir, "korean_base.tsv"), ko, false); if (ko.Count == 0) throw new Exception("번역 파일(korean_base.tsv)이 없습니다. 다시 설치해 주십시오.");
+        log.AppendLine("게임 문장 " + en.Count + ", 한글패치 번역 " + ko.Count); GameText.Extra(Path.Combine(dir, "korean_extra.tsv"), ko, false); GameText.Extra(Path.Combine(dir, "korean_fix.tsv"), ko, true); log.AppendLine("용어를 맞춘 문장 " + GameText.Terms(Path.Combine(dir, "korean_terms.tsv"), en, ko));
         var m = new Matcher(en, ko); log.AppendLine("한글 합계 " + ko.Count + ", 대조할 수 있는 문장 " + m.Count);
-        if (mod == null) log.AppendLine("창작마당 한글패치(2430437198)가 없어 추가 번역만 씁니다.");
         return m;
     }
 

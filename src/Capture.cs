@@ -40,8 +40,16 @@ class Capture : IDisposable
         session.StartCapture();
     }
 
+#if NOCURSOR
+    static void HideCursor(GraphicsCaptureSession s) { }
+#else
     [MethodImpl(MethodImplOptions.NoInlining)] static void HideCursor(GraphicsCaptureSession s) { s.IsCursorCaptureEnabled = false; }
+#endif
+#if NOBORDER // 윈도우 10에는 이 기능의 이름조차 없어, 설치기가 이 부분을 빼고 만든다
+    static void HideBorder(GraphicsCaptureSession s) { }
+#else
     [MethodImpl(MethodImplOptions.NoInlining)] static void HideBorder(GraphicsCaptureSession s) { Wait(GraphicsCaptureAccess.RequestAccessAsync(GraphicsCaptureAccessKind.Borderless)); s.IsBorderRequired = false; }
+#endif
 
     static T Wait<T>(IAsyncOperation<T> o) { var w = System.Diagnostics.Stopwatch.StartNew(); while (o.Status == AsyncStatus.Started) { if (w.ElapsedMilliseconds > 3000) { o.Cancel(); throw new TimeoutException("창 캡처가 대답하지 않습니다."); } Thread.Sleep(1); } return o.GetResults(); }
 
