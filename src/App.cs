@@ -346,9 +346,22 @@ class Overlay : Glass
     IntPtr FindGame()
     {
         IntPtr h = IntPtr.Zero; var cls = new StringBuilder(64);
-        // 스팀의 게임 화면 창(SDL_app)과 실행기(WPF)도 제목이 같으므로 뺀다
-        do { h = FindWindowEx(IntPtr.Zero, h, null, title); cls.Clear(); if (h != IntPtr.Zero) GetClassName(h, cls, 64); } while (h != IntPtr.Zero && (cls.ToString() == "SDL_app" || cls.ToString().StartsWith("HwndWrapper")));
+        // 스팀의 게임 화면 창(SDL_app)과 실행기(WPF), 안티치트가 게임보다 먼저 띄우는 그림 창도 제목이 같으므로 뺀다
+        do { h = FindWindowEx(IntPtr.Zero, h, null, title); cls.Clear(); if (h != IntPtr.Zero) GetClassName(h, cls, 64); } while (h != IntPtr.Zero && (cls.ToString() == "SDL_app" || cls.ToString().StartsWith("HwndWrapper") || Splash(h)));
         return h;
+    }
+    [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr h, out int pid);
+    // 안티치트 시작 프로그램의 창인가. 창마다 한 번만 알아본다. 창 번호는 다시 쓰일 수 있으므로 프로그램 번호까지 견준다
+    IntPtr askedFor; int askedPid; bool askedSplash; readonly object asking = new object();
+    bool Splash(IntPtr h)
+    {
+        int pid; GetWindowThreadProcessId(h, out pid);
+        lock (asking)
+        {
+            if (h == askedFor && pid == askedPid) return askedSplash; bool yes = false;
+            try { using (var p = System.Diagnostics.Process.GetProcessById(pid)) yes = p.ProcessName.StartsWith("start_protected_game", StringComparison.OrdinalIgnoreCase) || p.ProcessName.StartsWith("EasyAntiCheat", StringComparison.OrdinalIgnoreCase); } catch (ArgumentException) { } catch (InvalidOperationException) { }
+            askedFor = h; askedPid = pid; return askedSplash = yes;
+        }
     }
 
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
@@ -397,9 +410,9 @@ class Overlay : Glass
     //  0 창 캡처  1 창 그림 복사(PrintWindow)  2 덧자막을 캡처에서 빼고 화면 읽기  3 덧자막을 잠깐 지우고 화면 읽기
     Bitmap Frame()
     {
-        // 창 캡처는 창이 막 뜨거나 바뀌는 순간에 한 번 실패할 수 있다. 그때마다 포기하지 않고 몇 번 더 해 본다
-        if (hwnd != capFor) { capFor = hwnd; capFails = 0; capNext = DateTime.MinValue; capNulls = 0; printBad = false; strikes = 0; oldDots = oldScreen = null; }
-        if (force <= 0 && capFails < 6 && DateTime.UtcNow >= capNext)
+        // 창 캡처는 창이 막 뜨거나 바뀌는 순간에 실패할 수 있다. 몇 번 더 해 보고, 윈도우가 창을 내주지 않는 것이면 30초마다 계속 해 본다
+        if (hwnd != capFor) { capFor = hwnd; capFails = 0; capNext = DateTime.MinValue; capNulls = 0; refused = false; printBad = false; strikes = 0; oldDots = oldScreen = null; }
+        if (force <= 0 && (capFails < 6 || refused) && DateTime.UtcNow >= capNext)
             try
             {
                 var f = Window(); if (f != null && Broken(f)) { f.Dispose(); throw new Exception("창 캡처가 " + fault + " 그림을 줍니다."); }
@@ -409,7 +422,7 @@ class Overlay : Glass
             }
             catch (Exception ex)
             {
-                if (cap != null) cap.Dispose(); cap = null; capNulls = 0; capFails++; capNext = DateTime.UtcNow.AddSeconds(3 * capFails); Note("창 캡처 실패 " + capFails + "번째. " + ex);
+                if (cap != null) cap.Dispose(); cap = null; capNulls = 0; capFails++; capNext = DateTime.UtcNow.AddSeconds(Math.Min(30, 3 * capFails)); if (capFails <= 6 || capFails % 20 == 0 || ex.Message != capWhy) Note("창 캡처 실패 " + capFails + "번째. " + ex); capWhy = ex.Message;
             }
         if (force <= 1 && !printBad) { var f = Print(); if (f != null) { Use(1); return f; } }
         if (board != null) { Use(2); return Grab(win); } // 덧자막이 다른 모니터에 있으면 가리지 않는다
@@ -419,16 +432,16 @@ class Overlay : Glass
     }
     static readonly int force = Array.IndexOf(new[] { "", "print", "hide", "erase" }, Environment.GetEnvironmentVariable("VT2KO_CAPTURE") ?? ""); // 시험용
     static readonly string[] ways = { "창 캡처", "창 그림 복사", "덧자막을 빼고 화면 읽기", "덧자막을 지우고 화면 읽기(깜빡임)" };
-    IntPtr capFor; int capFails, capNulls, strikes, way = -1, unseen; DateTime capNext, compared; bool printBad; byte[] oldDots, oldScreen; string fault;
+    IntPtr capFor; int capFails, capNulls, strikes, way = -1, unseen; DateTime capNext, compared; bool printBad, refused; byte[] oldDots, oldScreen; string fault, capWhy;
     void Use(int w) { if (way == w) return; way = w; Note("화면을 읽는 방법: " + ways[w]); }
-    static void Note(string s) { var f = Path.Combine(Program.Data, "error.log"); if (File.Exists(f) && new FileInfo(f).Length > 1 << 20) File.Delete(f); File.AppendAllText(f, DateTime.Now + " [1.2.10, 윈도우 " + Build() + "] " + s + "\r\n"); }
+    static void Note(string s) { var f = Path.Combine(Program.Data, "error.log"); if (File.Exists(f) && new FileInfo(f).Length > 1 << 20) File.Delete(f); File.AppendAllText(f, DateTime.Now + " [1.2.11, 윈도우 " + Build() + "] " + s + "\r\n"); }
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct OSV { public int Size, Major, Minor, Build, Platform; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Pack; }
     [DllImport("ntdll.dll", CharSet = CharSet.Unicode)] static extern int RtlGetVersion(ref OSV v);
     static int Build() { var v = new OSV(); v.Size = Marshal.SizeOf(v); return RtlGetVersion(ref v) == 0 ? v.Build : 0; }
 
     Bitmap Window()
     {
-        if (cap == null || cap.Window != hwnd) { if (cap != null) cap.Dispose(); cap = null; cap = new Capture(hwnd); }
+        if (cap == null || cap.Window != hwnd) { if (cap != null) cap.Dispose(); cap = null; refused = true; cap = new Capture(hwnd); if (refused) capFails = Math.Min(capFails, 3); refused = false; } // 드디어 붙잡았으면 쌓인 실패를 덜어, 바로 포기하지 않게 한다
         var f = cap.Latest(); RC2 o; if (f == null) return null;
         if (DwmGetWindowAttribute(hwnd, 9, out o, 16) != 0) { o.L = win.X; o.T = win.Y; }
         var part = Rectangle.Intersect(new Rectangle(0, 0, f.Width, f.Height), new Rectangle(Math.Max(0, win.X - o.L), Math.Max(0, win.Y - o.T), win.Width, win.Height));
