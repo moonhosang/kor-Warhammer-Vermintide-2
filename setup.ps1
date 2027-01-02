@@ -11,7 +11,7 @@ $hash = @{
     'Matcher.cs' = '78B4C8982B49446603ED292B886453EADBFE0569907B19FE6E8354DB038B812F'
     'GameText.cs' = '4126F55D507FDADD3F9CB17C5F05919B949AC61DC27201D982D557D265B8131A'
     'Zstd.cs' = '76268AFEEA0AD0C4A2467BBBA3AB04B14D31FB98D35EF1FED98AE65F6057452F'
-    'setup.cs' = '367EE3CB7979510474A31B2245CC2CE67313914D354432BEDE0E5852170D06E0'
+    'setup.cs' = '87150DAA54D3247C885308B800E22101274DA3D2D8B28444EF07A8CCD4C6BBCA'
     'SongMyung-Regular.ttf' = '7F90AB20250911560212CC5819C7B205F9C6644BB96B65095D89FCAE096BBF58'
     'OFL-SongMyung.txt' = '1A11B8E31EF8BDEA9FAA3BE6E649B0D98FCB27AFBA876E0D548F493C040DDD25'
     'korean_base.tsv' = 'DC429CA5CF15487E93A754102F5D3C8CCC8B88E0E73B8EE5F75EFB7DCAC2290D'
@@ -27,7 +27,7 @@ if (-not $dir -or -not (Test-Path -LiteralPath (Join-Path $dir 'setup.cs'))) {
     $dir = Join-Path ([IO.Path]::GetTempPath()) "vt2ko-$ver"
     [void][IO.Directory]::CreateDirectory($dir)
     try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]3072 } catch { }
-    $ok = Test-Path -LiteralPath (Join-Path $dir 'install.ps1')
+    $ok = Test-Path -LiteralPath (Join-Path $dir 'setup.ps1')
     foreach ($n in $hash.Keys) { $p = Join-Path $dir $n; if (-not (Test-Path -LiteralPath $p) -or (Get-Sha $p) -ne $hash[$n]) { $ok = $false } }
     if (-not $ok) {
         Write-Host "Downloading Korean overlay $ver (about 3 MB) ..."
@@ -39,7 +39,7 @@ if (-not $dir -or -not (Test-Path -LiteralPath (Join-Path $dir 'setup.cs'))) {
             # ZipFile is part of .NET 4.5, which comes with Windows 8
             Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
             $z = [IO.Compression.ZipFile]::OpenRead($zip)
-            try { foreach ($e in $z.Entries) { if ($hash.ContainsKey($e.Name) -or $e.Name -eq 'install.ps1') { [IO.Compression.ZipFileExtensions]::ExtractToFile($e, (Join-Path $dir $e.Name), $true) } } } finally { $z.Dispose() }
+            try { foreach ($e in $z.Entries) { if ($hash.ContainsKey($e.Name) -or $e.Name -eq 'setup.ps1') { [IO.Compression.ZipFileExtensions]::ExtractToFile($e, (Join-Path $dir $e.Name), $true) } } } finally { $z.Dispose() }
             [IO.File]::Delete($zip)
         }
         catch { Write-Host "Download failed: $($_.Exception.Message)" -ForegroundColor Red; Write-Host "Get the zip file from https://github.com/moonhosang/kor-Warhammer-Vermintide-2 and run the .cmd file in it."; return }
@@ -47,7 +47,7 @@ if (-not $dir -or -not (Test-Path -LiteralPath (Join-Path $dir 'setup.cs'))) {
 }
 foreach ($n in $hash.Keys) { if ((Get-Sha (Join-Path $dir $n)) -ne $hash[$n]) { Write-Host "$n is damaged. Please download it again." -ForegroundColor Red; return } }
 # PowerShell 6+ has no Windows Forms by default, so hand over to the one built into Windows
-if ($PSVersionTable.PSVersion.Major -gt 5) { & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dir 'install.ps1') @args; return }
+if ($PSVersionTable.PSVersion.Major -gt 5) { & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dir 'setup.ps1') @args; return }
 if (-not ('VT2Ko.Setup' -as [type])) {
     $src = [IO.File]::ReadAllText((Join-Path $dir 'setup.cs'), [Text.Encoding]::UTF8)
     Add-Type -TypeDefinition $src -ReferencedAssemblies System.Windows.Forms, System.Drawing

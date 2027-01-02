@@ -176,7 +176,7 @@ namespace VT2Ko
         }
         internal static void Admin(string home, Form w)
         {
-            try { Process.Start(new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -File \"" + Path.Combine(home, "install.ps1") + "\"") { Verb = "runas", UseShellExecute = true }); w.Close(); }
+            try { Process.Start(new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -File \"" + Path.Combine(home, "setup.ps1") + "\"") { Verb = "runas", UseShellExecute = true }); w.Close(); }
             catch (System.ComponentModel.Win32Exception) { MessageBox.Show(w, "이 폴더에 쓰려면 관리자 권한이 필요합니다.", w.Text); }
         }
     }

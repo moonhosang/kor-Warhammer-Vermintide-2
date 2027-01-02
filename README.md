@@ -51,7 +51,7 @@ Warhammer: Vermintide 2(워해머: 버민타이드 2, Steam)를 한국어로 즐
 회색 상자 오른쪽 끝의 **네모 두 개가 겹친 단추**를 누르면 복사됩니다.
 
 ```
-powershell "[Net.ServicePointManager]::SecurityProtocol=3072; irm https://github.com/moonhosang/kor-Warhammer-Vermintide-2/raw/main/install.ps1 | iex"
+powershell "[Net.ServicePointManager]::SecurityProtocol=3072; irm https://github.com/moonhosang/kor-Warhammer-Vermintide-2/raw/main/setup.ps1 | iex"
 ```
 
 ![회색 상자 오른쪽의 복사 단추](images/step3.png)
@@ -208,13 +208,13 @@ Steam 라이브러리에서 버민타이드 2를 오른쪽 단추로 눌러 **�
 
 | 파일 | SHA-256 |
 |---|---|
-| `VT2_Korean_Overlay.zip` | `ec72feaaea5dafa2c98097d53cfd41c6ab4a3b83b0bf176d9c0fe817662e4724` |
-| `install.ps1` | `c0a33c4373654d9b7e25da75bf23ae803ad33a92bb1f6e814bb7084b779a76ed` |
+| `VT2_Korean_Overlay.zip` | `ee244d17a39ae23188edbb248b4f8ed57054b36b18b89096f52c4cc6f4c47dca` |
+| `setup.ps1` | `cf91acae1d2c9bd52a415de8a1a9cb955fd7ac5c8eb551c77f17100d07ce6a45` |
 
 덧자막 exe는 PC마다 새로 만들어지므로 SHA-256이 저마다 다릅니다.
 
 ## 저장소 구성
-- `src/`: 덧자막 소스, `setup/`: 설치기와 묶는 스크립트(`pack.py`), `install.ps1`: 한 줄 설치가 부르는 것, `build.sh`: 시험용 빌드
+- `src/`: 덧자막 소스, `setup/`: 설치기와 묶는 스크립트(`pack.py`), `setup.ps1`: 한 줄 설치가 부르는 것, `build.sh`: 시험용 빌드
 - `korean_base.tsv`: 비공식 한글패치 번역팀의 번역, `korean_extra.tsv`: 새로 번역한 문장, `korean_fix.tsv`: 기존 번역을 바로잡은 문장, `korean_terms.tsv`: 소리를 살릴 고유 명칭
 - [`GUIDE.md`](GUIDE.md): 인물별 말투와 용어, [`PROMPTS.md`](PROMPTS.md): 만든 방법
 
